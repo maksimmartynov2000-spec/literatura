@@ -3,6 +3,7 @@
 //   read — чтение: { rev: {глава: сколько пунктов открыто}, ans: {вопрос: вариант}, t: {глава или вопрос: когда, секунды}, z: когда начали заново, zk: для какого кода z сверено }
 //   chq  — вопросы после глав: то же, только ans: {номер вопроса теста с нуля: вариант}
 //   quiz — общий тест: { id: время начала, list, i, ord, ans, at: секунды от начала, done }
+//   (у книги в нескольких пересказах — свои у каждого: b:<книга>:<пересказ>:…, см. retell.js)
 //   pos  — где читали; took — что уже взято из прежних приложений; ask — выбор «какой тест продолжить»
 // В облаке две записи книги, те же, что у прежних приложений:
 //   чтение (nkz): { v: 1, z, r: {глава: [открыто, t]}, a: {вопрос: [вариант, t]} }
@@ -131,9 +132,11 @@ CLOUD_IN.new = 'В облаке прогресс из новой версии п
 CLOUD_IN.old = 'Этот браузер слишком старый для облака. Прогресс остаётся на устройстве.';
 
 // ---------- чтение ----------
-function makeReader(b) {
-  const K = 'b:' + b.id + ':read';
+// P — начало ключей; b.vid — это один из пересказов книги: облако у них общее (retell.js), время сброса не пишется, есть порядок вариантов и исправленные ошибки
+function makeReader(b, P) {
+  const K = P + 'read', fresh = () => (b.vid ? Object.assign(logNew(), { ord: {}, fix: {} }) : logNew());
   let S = logNorm(store.get(K, null)), cloud = null;
+  if (b.vid) for (const k of ['ord', 'fix']) if (!isObj(S[k])) S[k] = {};
   const keep = () => store.set(K, S);
   const save = () => { keep(); if (cloud) { cloud.touch(); cloud.save(); } };
   const CH = b.chapters, idx = Object.fromEntries(CH.map((c, i) => [c.id, i]));
@@ -141,10 +144,10 @@ function makeReader(b) {
   for (const c of CH) for (const x of c.items) if (x.k === 'q') know.q[x.id] = x.opts.length;
 
   const rev = (c) => Math.max(0, Math.min(S.rev[c.id] || 0, c.items.length));
-  // прочитана: открыта до конца, и на последний вопрос ответили
-  const done = (c) => { const z = c.items[c.items.length - 1]; return rev(c) >= c.items.length && (z.k !== 'q' || S.ans[z.id] !== undefined); };
+  // прочитана: открыта до конца и на последний вопрос ответили; в пересказах — на все (без ответа дальше не пускает)
+  const done = (c) => { const z = c.items[c.items.length - 1]; if (b.vid) return rev(c) >= c.items.length && c.items.every((x) => x.k !== 'q' || S.ans[x.id] !== undefined); return rev(c) >= c.items.length && (z.k !== 'q' || S.ans[z.id] !== undefined); };
   const R = {
-    S: () => S, CH, idx, rev, done,
+    S: () => S, CH, idx, rev, done, qs: Object.keys(know.q),
     share: (c) => (done(c) ? 1 : Math.max(0, rev(c) - 1) / c.items.length),
     // вопрос, без ответа на который дальше не пускает
     pending: (c) => (done(c) ? null : c.items.slice(0, rev(c)).find((x) => x.k === 'q' && S.ans[x.id] === undefined) || null),
@@ -159,7 +162,15 @@ function makeReader(b) {
       S.rev[c.id] = n; S.t[c.id] = logStamp(S, c.id); save();
     },
     answer(id, o) { if (S.ans[id] !== undefined) return; S.ans[id] = o; S.t[id] = logStamp(S, id); save(); },
-    reset() { S = logReset(S, !!cloud && cloud.on()); save(); },
+    reset() { S = b.vid ? fresh() : logReset(S, !!cloud && cloud.on()); save(); },
+    // порядок вариантов: в пересказах верный записан первым, поэтому перемешиваем и запоминаем
+    order(x) {
+      if (!b.vid) return x.opts.map((_, i) => i);
+      if (!isPerm(S.ord[x.id])) { S.ord[x.id] = shuffle([0, 1, 2, 3]); keep(); }
+      return S.ord[x.id];
+    },
+    fixed(id) { if (!S.fix[id]) { S.fix[id] = true; save(); } },
+    keep, bind(c) { cloud = c; }, wipe() { S = fresh(); },
     // прочитанное в прежнем приложении на этом же устройстве. had — что уже взяли раньше: берём только новое, сброшенное не возвращаем
     old(had) {
       const o = foreign(b.oldRead);
@@ -168,7 +179,7 @@ function makeReader(b) {
       // самые старые записи не знали, открывали ли главу из одного пункта: такие считались прочитанными
       if (o.v === undefined) for (const c of CH) if (c.items.length === 1 && x.rev[c.id] === undefined) x.rev[c.id] = 1;
       had = had || logNew();
-      if (first && logEmpty(S)) S = Object.assign({}, x.z ? { z: isTime(x.z), zk: x.zk } : {}, logNew());
+      if (first && logEmpty(S)) S = Object.assign({}, x.z ? { z: isTime(x.z), zk: x.zk } : {}, fresh());
       const time = (k) => Math.max(isTime(x.t[k]), S.z ? S.z + 1 : 0);
       for (const k in x.rev) if (know.ch.has(k) && isInt(x.rev[k], 1, 9999) && x.rev[k] > (had.rev[k] || 0) && x.rev[k] > (S.rev[k] || 0)) { S.rev[k] = x.rev[k]; S.t[k] = Math.max(isTime(S.t[k]), time(k)); }
       for (const k in x.ans) if (k in know.q && isInt(x.ans[k], 0, know.q[k] - 1) && had.ans[k] === undefined && S.ans[k] === undefined) { S.ans[k] = x.ans[k]; S.t[k] = time(k); }
@@ -189,8 +200,9 @@ function makeReader(b) {
 // ---------- тест: общий и вопросы после глав ----------
 // Правила объединения общего теста — как в прежнем приложении: одно прохождение (id совпал) складывается, на один вопрос остаётся ответ,
 // данный раньше; разные прохождения — остаётся начатое позже, а при входе по коду спрашиваем, какое продолжить.
-function makeQuiz(b) {
-  const P = 'b:' + b.id + ':', Q = b.test, N = Q.length;
+const isPerm = (o) => Array.isArray(o) && o.length === 4 && [0, 1, 2, 3].every((x) => o.includes(x));
+function makeQuiz(b, P) {
+  const Q = b.test, N = Q.length;
   let st = store.get(P + 'quiz', null), G = logNorm(store.get(P + 'chq', null)), cloud = null, last = null; // last — тест из последней прочитанной записи
   const know = { ch: new Set(), q: Object.fromEntries(Q.map((q, k) => [k, 4])) };
   const byNum = (o) => Object.keys(isObj(o) ? o : {}).filter((k) => isInt(+k, 0, N - 1)).sort((x, y) => x - y);
@@ -198,7 +210,7 @@ function makeQuiz(b) {
   function norm(q) {
     if (!isObj(q) || !Array.isArray(q.list) || !q.list.length || !q.list.every((k) => isInt(k, 0, N - 1))) return null;
     const ord = {}, ans = {}, at = {};
-    for (const k of byNum(q.ord)) { const o = q.ord[k]; if (Array.isArray(o) && o.length === 4 && [0, 1, 2, 3].every((x) => o.includes(x))) ord[k] = o.slice(); }
+    for (const k of byNum(q.ord)) if (isPerm(q.ord[k])) ord[k] = q.ord[k].slice();
     for (const k of byNum(q.ans)) if (isInt(q.ans[k], 0, 3)) ans[k] = q.ans[k];
     for (const k of byNum(q.at)) if (ans[k] !== undefined && isInt(q.at[k], 0, 1e9)) at[k] = q.at[k];
     return { id: isInt(q.id, 1, 1e15) ? q.id : 0, list: q.list.slice(), i: isInt(q.i, 0, q.list.length - 1) ? q.i : 0, ord, ans, at, done: !!q.done };
@@ -245,15 +257,14 @@ function makeQuiz(b) {
     setTimeout(refresh, 0);
     return true;
   }
-  function takeRun(d) {
-    const c = d && d.q;
+  function takeRun(c) {
     const before = JSON.stringify(st);
     if (first(c) || !c) return JSON.stringify(st) !== before;
     last = c;
     const m = mine(), q = merge(c, m);
     if (same(q, m)) return JSON.stringify(st) !== before;
     // открытый вопрос под руками не меняем: возьмём по «Дальше» или когда с него уйдут. Но если он уже отвечен на другом устройстве — сразу к следующему
-    if (UI.view === 'q' && UI.book === b.id && m) {
+    if (UI.view === 'q' && UI.book === b.id && cur().quiz === Z && m) {
       const k = st.list[st.i];
       if (st.ans[k] !== undefined || q.id !== m.id || q.ans[k] === undefined) return false;
     }
@@ -292,7 +303,7 @@ function makeQuiz(b) {
       return '';
     },
     // ---------- вопросы после глав ----------
-    ofCh: Object.fromEntries(b.chapters.map((c) => [c.id, Q.map((q, k) => k).filter((k) => Q[k].ch === c.id)])),
+    ofCh: Object.fromEntries(b.chapters.map((c) => [c.id, Q.map((q, k) => k).filter((k) => !b.vid && Q[k].ch === c.id)])), // в пересказах вопросы стоят в самом чтении
     chAns: (k) => G.ans[k],
     chAnswer(k, o) { G.ans[k] = o; G.t[k] = logStamp(G, k); store.set(P + 'chq', G); if (cloud) { cloud.touch(); cloud.save(); } },
     chReset() { G = logReset(G, !!cloud && cloud.on()); store.set(P + 'chq', G); if (cloud) { cloud.touch(); cloud.save(); } },
@@ -305,6 +316,14 @@ function makeQuiz(b) {
       keep(); store.del(P + 'ask');
       if (cloud) { cloud.touch(); cloud.sync({ read: 1 }); }
     },
+    // для общей записи пересказов: добавить здешнее, взять чужое, вошли по коду, отключили код
+    bind(c) { Z.cloud = cloud = c; },
+    join: (q) => (ask() ? q : merge(q, mine())),
+    take: (q) => takeRun(norm(q)),
+    norm,
+    enter() { if (!ask()) store.set(P + 'ask', 'first'); },
+    exit() { store.del(P + 'ask'); },
+    empty: () => !count(norm(st)),
     // тест из прежнего приложения на этом же устройстве
     old(had) {
       const x = norm(foreign(b.oldTest));
@@ -331,7 +350,7 @@ function makeQuiz(b) {
       },
       take(d) {
         const [any, ch] = logTake(d && d.g, G, know, cloud.sig()), ok = !ch || store.set(P + 'chq', G);
-        return { any: takeRun(d) || (any && ok), full: !ok || saveFail };
+        return { any: takeRun(d && d.q) || (any && ok), full: !ok || saveFail };
       },
       empty: () => !count(norm(st)) && logEmpty(G)
     });
@@ -347,14 +366,4 @@ function makeQuiz(b) {
     cloud.out = () => { store.del(P + 'ask'); out(); };
   }
   return Z;
-}
-
-const BOOK = {};
-for (const b of BOOKS) {
-  const x = BOOK[b.id] = { b, read: makeReader(b), quiz: makeQuiz(b) };
-  // прогресс прежних приложений: они живут на том же адресе github.io, и в том же браузере их записи видны
-  const K = 'b:' + b.id + ':took', took = store.get(K, {}), now = {};
-  if (b.oldRead) now.read = x.read.old(took.read);
-  if (b.oldTest) now.test = x.quiz.old(took.test);
-  if ((now.read || now.test) && JSON.stringify(now) !== JSON.stringify(took)) store.set(K, now);
 }

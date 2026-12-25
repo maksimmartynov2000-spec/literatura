@@ -2,6 +2,7 @@
 """Собирает index.html: каркас src/page.html + src/style.css + книги из books/ + скрипты из src/.
 
 Книга — папка books/<имя>/: book.txt (паспорт), read.txt (чтение), test.txt (тест), splash.txt (заставка, можно без неё).
+Книга в нескольких пересказах: вместо read.txt и test.txt — read-<пересказ>.txt и, если нужны вопросы к уроку, discuss.txt.
 Формат — docs/kak-dobavit-knigu.md. Перед сборкой каждая книга проверяется; есть ошибка — index.html не меняется.
 
 Запуск:  python3 tools/build.py                 — проверить книги и собрать index.html (потом python3 tools/stamp.py)
@@ -16,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / 'src'
 META = re.compile(r'(<meta name="app-build" content=")([^"]*)(">)')
-SCRIPTS = ('base.js', 'splash.js', 'cloud.js', 'progress.js', 'app.js', 'update.js')
+SCRIPTS = ('base.js', 'splash.js', 'cloud.js', 'progress.js', 'retell.js', 'app.js', 'update.js')
 LIMIT_KB = 2000
 
 NB = '\u00a0'
@@ -27,7 +28,7 @@ def typo(t):
     """Неразрывные пробелы: перед тире, после коротких слов и инициалов, между числом и словом. Слова не меняются."""
     t = t.replace(' — ', NB + '— ')
     for _ in range(2):  # «и в доме»
-        t = re.sub(r'(^|[\s«„(*])(' + SHORT + ') ', lambda m: m.group(1) + m.group(2) + NB, t)
+        t = re.sub(r'(^|[\s«„({*])(' + SHORT + ') ', lambda m: m.group(1) + m.group(2) + NB, t)
     t = re.sub(r' (же|ли|бы|ль)(?=[\s,.!?;:…»])', NB + r'\1', t)
     t = re.sub(r'\b([А-ЯЁ]\.) (?=[А-ЯЁ])', r'\1' + NB, t)
     return re.sub(r'(\d) (?=[а-яёА-ЯЁ%])', r'\1' + NB, t)
@@ -51,11 +52,13 @@ class Book:
             l = l.strip()
             if l and not l.startswith('//'):
                 out.append((n, l))
+                if re.sub(r'\{[^{}]+\}', '', l).count('{') + re.sub(r'\{[^{}]+\}', '', l).count('}'):
+                    self.err(name, n, 'цитата { } не закрыта')
         return out
 
     # ---------- паспорт ----------
     KEYS = {'номер': 'n', 'автор': 'author', 'название': 'title', 'облако чтение': 'cloudRead', 'облако тест': 'cloudTest',
-            'прежнее чтение': 'oldRead', 'прежний тест': 'oldTest', 'о книге': 'about'}
+            'облако': 'cloud', 'предел облака': 'cloudMax', 'прежнее приложение': 'oldApp', 'пересказ': 'vers', 'прежнее чтение': 'oldRead', 'прежний тест': 'oldTest', 'о книге': 'about'}
 
     def passport(self):
         d = {'id': self.id, 'about': []}
@@ -66,6 +69,12 @@ class Book:
                 self.err('book.txt', n, 'не понял строку — нужно «ключ: значение», ключи: ' + ', '.join(self.KEYS))
             elif k == 'about':
                 d['about'].append(typo(v))
+            elif k == 'vers':
+                x = [t.strip() for t in v.split('|')]
+                if len(x) != 4 or not re.fullmatch(r'[a-z0-9]+', x[0]) or not all(x):
+                    self.err('book.txt', n, 'пересказ пишется так: пересказ: mid | Средне | ≈ 1 ч | Описание одной строкой')
+                else:
+                    d.setdefault('vers', []).append({'id': x[0], 'name': typo(x[1]), 'time': typo(x[2]).replace('≈ ', '≈' + NB), 'desc': typo(x[3])})
             elif k in d:
                 self.err('book.txt', n, 'такая строка уже есть')
             else:
@@ -78,9 +87,20 @@ class Book:
         if not str(d.get('n', '1')).isdigit():
             self.err('book.txt', 0, 'номер — целое число')
         d['n'] = int(d['n']) if str(d.get('n', '')).isdigit() else 0
-        for k in ('cloudRead', 'cloudTest'):
+        for k in ('cloudRead', 'cloudTest', 'cloud'):
             if k in d and not re.fullmatch(r'[a-z0-9]{2,12}', d[k]):
                 self.err('book.txt', 0, f'имя записи в облаке «{d[k]}» — только латинские буквы и цифры')
+        if 'cloudMax' in d and not (d['cloudMax'].isdigit() and int(d['cloudMax']) >= 1000):
+            self.err('book.txt', 0, 'предел облака — число знаков')
+        elif 'cloudMax' in d:
+            d['cloudMax'] = int(d['cloudMax'])
+        one, many = ('cloudRead', 'cloudTest', 'oldRead', 'oldTest'), ('cloud', 'cloudMax', 'oldApp')
+        for k, name in ((k, name) for name, k in self.KEYS.items() if k in (many if 'vers' not in d else one)):
+            if k in d:
+                self.err('book.txt', 0, f'«{name}» — только для книги ' + ('в одном пересказе' if 'vers' in d else 'в нескольких пересказах'))
+        ids = [x['id'] for x in d.get('vers', [])]
+        if len(set(ids)) != len(ids):
+            self.err('book.txt', 0, 'метки пересказов повторяются')
         d['author'] = typo(d.get('author', ''))
         return d
 
@@ -108,24 +128,27 @@ class Book:
         return [typo(o) for o in opts], good[0] if good else 0, typo(why or ''), i
 
     # ---------- чтение ----------
-    def read(self):
-        name, rows = 'read.txt', self.lines('read.txt')
+    def read(self, name='read.txt', vers=False):
+        """vers — книга в нескольких пересказах: вариантов 4, верный первым (приложение перемешает), есть вопросы «Что будет дальше?» (?>)."""
+        rows = self.lines(name)
         parts, chapters, ids, i, num = [], [], set(), 0, 0
         while i < len(rows):
             n, l = rows[i]
             i += 1
             if l.startswith('## '):
-                m = re.fullmatch(r'## \[([a-z0-9]+)\] (.+)', l)
+                m = re.fullmatch(r'## \[([A-Za-z0-9]+)\] (.+)', l)
                 if not m:
-                    self.err(name, n, 'глава пишется так: ## [c0] Название')
+                    self.err(name, n, 'глава пишется так: ## [c0] Название или ## [c0] Глава первая | Название')
                     continue
                 if not parts:
-                    self.err(name, n, 'до первой главы нужна часть: # Название | подпись')
                     parts.append({'title': '', 'sub': ''})
                 if m.group(1) in ids:
                     self.err(name, n, f'метка {m.group(1)} уже занята')
                 ids.add(m.group(1))
-                chapters.append({'id': m.group(1), 'part': len(parts) - 1, 'title': typo(m.group(2)), 'items': [], 'line': n})
+                kick, sep, t = m.group(2).partition(' | ')
+                chapters.append({'id': m.group(1), 'part': len(parts) - 1, 'title': typo(t if sep else kick), 'items': [], 'line': n})
+                if sep:
+                    chapters[-1]['kick'] = typo(kick)
             elif l.startswith('# '):
                 t, _, sub = l[2:].partition('|')
                 parts.append({'title': typo(t.strip()), 'sub': typo(sub.strip())})
@@ -137,18 +160,24 @@ class Book:
                     self.err(name, n, 'цитата (>) должна идти сразу после тезиса')
                 else:
                     last['quote'] = (last['quote'] + '\n' if 'quote' in last else '') + l[2:]
-            elif l.startswith('? '):
-                m = re.fullmatch(r'\? \[([a-z0-9]+)\] (.+)', l)
+            elif l.startswith('? ') or l.startswith('?> '):
+                m = re.fullmatch(r'\?>? \[([a-z0-9]+)\] (.+)', l)
                 if not m:
                     self.err(name, n, 'вопрос пишется так: ? [q0] Текст?')
                     continue
                 if m.group(1) in ids:
                     self.err(name, n, f'метка {m.group(1)} уже занята')
                 ids.add(m.group(1))
-                opts, good, why, i = self.options(name, rows, i - 1, (3, 4))
+                opts, good, why, i = self.options(name, rows, i - 1, (4,) if vers else (3, 4))
+                if vers and good:
+                    self.err(name, n, 'верный вариант пишется первым — приложение само их перемешает')
                 if not chapters[-1]['items']:
                     self.err(name, n, 'глава не может начинаться с вопроса')
                 chapters[-1]['items'].append({'k': 'q', 'id': m.group(1), 'text': typo(m.group(2)), 'opts': opts, 'good': good, 'why': why})
+                if l[1] == '>':
+                    chapters[-1]['items'][-1]['guess'] = 1
+                    if not vers:
+                        self.err(name, n, '«Что будет дальше?» (?>) бывает только в книге с пересказами')
             elif re.match(r'[+=>?#-]', l):
                 self.err(name, n, f'строка «{l[:40]}» не на своём месте')
             else:
@@ -192,6 +221,40 @@ class Book:
             out.append(q)
         return out
 
+    # ---------- тест книги с пересказами: вопросы из чтения ----------
+    @staticmethod
+    def test_of(chapters):
+        """Вопросы «на понимание» по порядку. Эпизод — тезисы от прошлого вопроса до этого (th…to): туда ведёт ссылка из ошибки."""
+        out = []
+        for c in chapters:
+            chunk, fresh = [], True
+            for x in c['items']:
+                if x['k'] == 't':
+                    if fresh:
+                        chunk, fresh = [], False
+                    chunk.append(x['n'])
+                    continue
+                fresh = True
+                if not x.get('guess') and chunk:
+                    out.append({'ch': c['id'], 'id': x['id'], 'text': x['text'], 'opts': x['opts'], 'why': x['why'], 'th': chunk[0], 'to': chunk[-1]})
+        return out
+
+    # ---------- вопросы к уроку ----------
+    def discuss(self, ids):
+        name, out, ch = 'discuss.txt', {}, None
+        for n, l in self.lines(name, need=False):
+            m = re.fullmatch(r'## \[([A-Za-z0-9]+)\]', l)
+            if m:
+                ch = m.group(1)
+                if ch not in ids:
+                    self.err(name, n, f'нет главы {ch}')
+                out[ch] = []
+            elif l.startswith('* ') and ch:
+                out[ch].append(typo(l[2:]))
+            else:
+                self.err(name, n, 'нужна глава «## [c0]», под ней вопросы «* текст»')
+        return out
+
     # ---------- заставка ----------
     def splash(self):
         name, out = 'splash.txt', []
@@ -216,10 +279,23 @@ class Book:
 
     def load(self):
         d = self.passport()
-        d['parts'], d['chapters'] = self.read()
-        d['test'] = self.test(d['chapters'])
+        if 'vers' in d:
+            for v in d['vers']:
+                v['parts'], v['chapters'] = self.read(f'read-{v["id"]}.txt', True)
+                v['test'] = self.test_of(v['chapters'])
+            order = [c['id'] for c in d['vers'][0]['chapters']]
+            for v in d['vers'][1:]:
+                if [c['id'] for c in v['chapters']] != order:
+                    self.err(f'read-{v["id"]}.txt', 0, 'главы должны быть те же и в том же порядке, что в первом пересказе')
+        else:
+            d['parts'], d['chapters'] = self.read()
+            order = [c['id'] for c in d['chapters']]
+            d['test'] = self.test(d['chapters'])
+        q = self.discuss(order)
+        if q:
+            d['discuss'] = q
         d['splash'] = self.splash()
-        if d['test'] and len({q['text'] for q in d['test']}) != len(d['test']):
+        if d.get('test') and len({q['text'] for q in d['test']}) != len(d['test']):
             self.err('test.txt', 0, 'есть одинаковые вопросы')
         return d
 
@@ -237,7 +313,7 @@ def main():
     if not books:
         errs.append(f'в {folder} нет ни одной книги')
     for key, what in (('n', 'номер книги'), ('cloudRead', 'имя записи в облаке'), ('cloudTest', 'имя записи в облаке')):
-        vals = [b[k] for b in books for k in ((key,) if key == 'n' else ('cloudRead', 'cloudTest')) if k in b]
+        vals = [b[k] for b in books for k in ((key,) if key == 'n' else ('cloudRead', 'cloudTest', 'cloud')) if k in b]
         for v in sorted({str(v) for v in vals if vals.count(v) > 1}):
             errs.append(f'{what} «{v}» встречается дважды')
     if errs:
@@ -268,7 +344,7 @@ def main():
         return 0 if out == was else 1
     target.write_text(out, encoding='utf-8')
     kb = len(out.encode('utf-8')) / 1024
-    for b in books:
+    for b in (dict(v, title=f'{b["title"]} {v["name"]}'.strip()) for b in books for v in b.get('vers', [dict(b, name='')])):
         print(f'{b["title"]}: глав {len(b["chapters"])}, тезисов {sum(x["k"] == "t" for c in b["chapters"] for x in c["items"])}, вопросов в тесте {len(b["test"])}')
     print(f'{target.name}: {kb:.0f} КБ')
     if kb > LIMIT_KB:
