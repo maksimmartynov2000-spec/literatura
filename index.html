@@ -2,390 +2,1873 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2026-12-24·7e6514d5">
-<meta name="app-version" content="2">
+<meta name="app-build" content="2026-12-25·15392266">
+<meta name="app-version" content="1">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#F4EEE2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171511" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Приложение">
+<meta name="apple-mobile-web-app-title" content="Литература">
+<meta name="application-name" content="Литература">
 <meta name="format-detection" content="telephone=no">
-<title>Приложение</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Литература — книги в тезисах и тесты</title>
 <!--
-  Шаблон небольшого веб-приложения. Всё в одном файле, без внешних библиотек.
-  Версия для людей (app-version) — целое число: каждый PR, который меняет приложение, поднимает его на 1.
+  Этот файл собран из src/ и books/ командой python3 tools/build.py — руками его не править.
+  Версия для людей (app-version) — целое число, меняется в src/page.html: каждый PR, который меняет приложение, поднимает её на 1.
   Метка сборки (app-build) должна оставаться в самом начале файла: её ставит tools/stamp.py — ту же, что в sw.js.
-  sw.js хранит копию приложения на устройстве и скачивает новую версию в фоне (блок «обновление в фоне» ниже).
 -->
 <script>
   // true — страница открылась после фонового обновления, false — обычный запуск. После обновления человек возвращается
-  // туда, где был: заставку и приветствие не показывать. Стоит в <head>, чтобы признак был готов до первого экрана.
+  // туда, где был, без заставки. Стоит в <head>, чтобы признак был готов до первого экрана.
   window.appUpdated = /[?&]app-v=/.test(location.search);
 </script>
+<script>try{var K='app-'+location.pathname.replace(/[^a-z0-9]+/gi,'-')+':',t=JSON.parse(localStorage.getItem(K+'theme')||'"auto"');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;var z=JSON.parse(localStorage.getItem(K+'size')||'1');if(z===0||z===2)document.documentElement.dataset.size=String(z)}catch(e){}</script>
 <style>
-  :root {
-    --bg: #f2f2f7;
-    --card: #ffffff;
-    --text: #1c1c1e;
-    --muted: #6c6c70;
-    --line: #d8d8de;
-    --accent: #1f8a4c;
-    --accent-text: #ffffff;
-    --field: #ffffff;
-    --shadow: 0 1px 3px rgba(0, 0, 0, .06), 0 4px 16px rgba(0, 0, 0, .04);
-    --radius: 18px;
-    --gap: 20px;
-    color-scheme: light;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --bg: #000000;
-      --card: #1c1c1e;
-      --text: #f2f2f7;
-      --muted: #a1a1a8;
-      --line: #38383c;
-      --accent: #30c26a;
-      --accent-text: #00210d;
-      --field: #2c2c2e;
-      --shadow: none;
-      color-scheme: dark;
-    }
-  }
-  :root[data-theme="dark"] {
-    --bg: #000000;
-    --card: #1c1c1e;
-    --text: #f2f2f7;
-    --muted: #a1a1a8;
-    --line: #38383c;
-    --accent: #30c26a;
-    --accent-text: #00210d;
-    --field: #2c2c2e;
+/* ===== «Книжный» вид: тёплая бумага, тёмные чернила, тёмно-зелёный акцент. Тёмная тема задана дважды (по системе и по выбору) — менять оба места. ===== */
+:root {
+  --bg: #F4EEE2;
+  --card: #FBF8F1;
+  --text: #2B2620;
+  --muted: #6B6051;
+  --line: #E1D6C2;
+  --accent: #2E6A45;
+  --accent-text: #FFFFFF;
+  --accent-soft: #E3ECE1;
+  --good: #29734A;
+  --good-bg: #E2EEE1;
+  --bad: #A8382E;
+  --bad-bg: #F5E1DB;
+  --field: #FFFDF8;
+  --num: #776A56;
+  --shadow: 0 1px 2px rgba(70, 50, 20, .06), 0 6px 22px rgba(70, 50, 20, .07);
+  --barbg: rgba(244, 238, 226, .88);
+  --serif: ui-serif, "New York", Georgia, "Times New Roman", serif;
+  --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, system-ui, sans-serif;
+  --fs: 19px;
+  --radius: 18px;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #171511;
+    --card: #211E19;
+    --text: #ECE4D4;
+    --muted: #A99D89;
+    --line: #3A342B;
+    --accent: #7CC497;
+    --accent-text: #0C2014;
+    --accent-soft: #1E3125;
+    --good: #7CC497;
+    --good-bg: #1B2E21;
+    --bad: #F0897D;
+    --bad-bg: #3A1F1B;
+    --field: #2A2620;
+    --num: #8E8270;
     --shadow: none;
+    --barbg: rgba(23, 21, 17, .88);
     color-scheme: dark;
   }
+}
+:root[data-theme="dark"] {
+  --bg: #171511;
+  --card: #211E19;
+  --text: #ECE4D4;
+  --muted: #A99D89;
+  --line: #3A342B;
+  --accent: #7CC497;
+  --accent-text: #0C2014;
+  --accent-soft: #1E3125;
+  --good: #7CC497;
+  --good-bg: #1B2E21;
+  --bad: #F0897D;
+  --bad-bg: #3A1F1B;
+  --field: #2A2620;
+  --num: #8E8270;
+  --shadow: none;
+  --barbg: rgba(23, 21, 17, .88);
+  color-scheme: dark;
+}
+:root[data-size="0"] { --fs: 17px; }
+:root[data-size="2"] { --fs: 22px; }
 
-  * { box-sizing: border-box; }
-  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-  body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--text);
-    font: 19px/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, system-ui, sans-serif;
-    -webkit-tap-highlight-color: transparent;
-    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-    min-height: 100vh;
-    min-height: 100dvh;
-  }
-  main {
-    max-width: 680px;
-    margin: 0 auto;
-    padding: 28px 20px 48px;
-  }
-  header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    margin-bottom: 28px;
-  }
-  h1 { font-size: 34px; line-height: 1.15; margin: 0; letter-spacing: -.01em; }
-  h2 { font-size: 22px; line-height: 1.25; margin: 0 0 12px; }
-  p { margin: 0 0 14px; }
-  p:last-child { margin-bottom: 0; }
-  .muted { color: var(--muted); }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 17px/1.5 var(--sans);
+  -webkit-tap-highlight-color: transparent;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+button { font: inherit; color: inherit; }
+h1, h2, h3 { font-family: var(--serif); font-weight: 600; letter-spacing: -.005em; }
+p { margin: 0 0 12px; }
+p:last-child { margin-bottom: 0; }
+.muted { color: var(--muted); }
 
-  .card {
-    background: var(--card);
-    border-radius: var(--radius);
-    box-shadow: var(--shadow);
-    padding: 24px;
-    margin-bottom: var(--gap);
-  }
+.wrap {
+  max-width: 700px;
+  margin: 0 auto;
+  padding: 0 max(20px, env(safe-area-inset-right)) calc(48px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+}
 
-  button, input, textarea, select { font: inherit; color: inherit; }
-  .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 52px;
-    padding: 12px 24px;
-    border: 0;
-    border-radius: 14px;
-    background: var(--accent);
-    color: var(--accent-text);
-    font-weight: 600;
-    cursor: pointer;
-    touch-action: manipulation;
-  }
-  .btn:active { opacity: .75; }
-  .btn.ghost { background: transparent; color: var(--accent); padding: 12px 14px; }
-  .btn.wide { width: 100%; }
+/* ---------- кнопки ---------- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 50px;
+  padding: 12px 22px;
+  border: 0;
+  border-radius: 14px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+  font-size: 17px;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.btn:active { opacity: .78; }
+.btn.sec { background: var(--field); color: var(--accent); border: 1px solid var(--line); }
+.btn.ghost { background: transparent; color: var(--accent); padding: 10px 12px; min-height: 44px; }
+.btn.danger { background: var(--bad); color: #fff; }
+.btn.wide { width: 100%; }
+.ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+  touch-action: manipulation;
+  font-size: 17px;
+  font-weight: 600;
+}
+.ic:active { background: var(--accent-soft); }
+.ic svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.ic .aa { font-family: var(--serif); font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
+.ic .aa small { font-size: 15px; }
 
-  .theme {
-    display: inline-flex;
-    background: var(--field);
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    padding: 3px;
-    flex-shrink: 0;
-  }
-  .theme button {
-    border: 0;
-    background: transparent;
-    min-width: 44px;
-    min-height: 40px;
-    border-radius: 9px;
-    cursor: pointer;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--muted);
-  }
-  .theme svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-  .theme svg .fill { fill: currentColor; stroke: none; }
-  .theme button[aria-pressed="true"] { color: var(--text); }
-  .theme button[aria-pressed="true"] { background: var(--card); box-shadow: 0 1px 3px rgba(0, 0, 0, .15); }
+/* ---------- главный экран ---------- */
+.hero { padding: calc(18px + env(safe-area-inset-top)) 0 8px; }
+.hero-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; }
+.kicker { font-size: 15px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+.hero h1 { font-size: 44px; line-height: 1.05; margin: 10px 0 10px; }
+.hero .sub { font-size: 17px; color: var(--muted); max-width: 34em; }
 
-  label { display: block; font-weight: 600; margin-bottom: 8px; }
-  textarea, input[type="text"] {
-    display: block;
-    width: 100%;
-    background: var(--field);
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    padding: 14px 16px;
-    font-size: 19px; /* не меньше 16px — иначе iPhone приближает поле при вводе */
-    outline: none;
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 20px;
+  margin: 0 0 16px;
+}
+.prog { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+.prog i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width .25s; }
+.ver-s { font-size: 15px; color: var(--muted); margin: 8px 0 14px; font-variant-numeric: tabular-nums; }
+.about h2 { font-size: 22px; margin: 0 0 10px; }
+.about p { font-family: var(--serif); font-size: 18px; line-height: 1.55; }
+.foot { text-align: center; font-size: 15px; color: var(--muted); margin-top: 28px; }
+.foot .btn.ghost { font-size: 15px; min-height: 44px; padding: 6px 10px; font-weight: 500; }
+
+/* ---------- полка и книга ---------- */
+.book { display: flex; gap: 16px; }
+.book-in { flex: 1; min-width: 0; }
+.book h2 { font-size: 26px; line-height: 1.15; margin: 4px 0 6px; }
+.spine { flex: none; width: 10px; border-radius: 5px; background: var(--accent); }
+.sm { font-size: 15px; }
+.shelf { margin-top: 18px; }
+.h { font-size: 24px; line-height: 1.2; margin: 0 0 8px; }
+.ask { border-color: var(--accent); }
+.ask h2 { font-size: 24px; margin: 0 0 8px; }
+.tabs { margin: 16px 0; }
+.part { font-size: 23px; margin: 26px 0 8px; }
+.part-s { font-size: 15px; color: var(--muted); margin: -4px 0 10px; }
+.card.list { padding: 4px 18px; }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 11px 0; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; cursor: pointer; touch-action: manipulation; }
+.row:first-child { border-top: 0; }
+.row:active { opacity: .6; }
+.row b { display: block; font-weight: 600; line-height: 1.3; }
+.row small { display: block; font-size: 15px; color: var(--muted); margin-top: 2px; }
+.row em { flex: none; font-style: normal; font-size: 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.row em.ok { color: var(--good); font-weight: 700; font-size: 19px; }
+.fin { text-align: center; font-family: var(--serif); font-size: 20px; color: var(--muted); margin: 10px 0 16px; }
+.btn.link { justify-content: flex-start; text-align: left; padding: 10px 0; margin-top: 4px; }
+.q.one { margin-top: 20px; }
+
+/* ---------- верхняя строка при чтении ---------- */
+.bar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--barbg);
+  -webkit-backdrop-filter: saturate(160%) blur(14px);
+  backdrop-filter: saturate(160%) blur(14px);
+  border-bottom: 1px solid var(--line);
+  padding-top: env(safe-area-inset-top);
+}
+.bar-in {
+  max-width: 760px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 54px;
+  padding: 4px max(8px, env(safe-area-inset-right)) 4px max(8px, env(safe-area-inset-left));
+}
+.bar-t { flex: 1; min-width: 0; text-align: center; line-height: 1.2; }
+.bar-t b { display: block; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar-t span { display: block; font-size: 15px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar-p { height: 3px; background: transparent; }
+.bar-p i { display: block; height: 100%; background: var(--accent); transition: width .25s; }
+
+/* ---------- лента ---------- */
+.ch-head { padding: 26px 0 6px; }
+.ch-k { display: block; font-family: var(--sans); font-size: 15px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin-bottom: 6px; }
+.ch-head h1 { font-size: 30px; line-height: 1.18; margin: 0; }
+.feed { margin-top: 18px; }
+.th {
+  font-family: var(--serif);
+  font-size: var(--fs);
+  line-height: 1.58;
+  margin: 0 0 .85em;
+  scroll-margin-top: calc(84px + env(safe-area-inset-top));
+  hyphens: manual;
+}
+.th .n {
+  display: inline-block;
+  min-width: 2.1em;
+  margin-right: .35em;
+  font-family: var(--sans);
+  font-size: 15px;
+  color: var(--num);
+  font-variant-numeric: tabular-nums;
+  vertical-align: .08em;
+}
+.th blockquote { margin: .5em 0 0; padding: 2px 0 2px 16px; border-left: 3px solid var(--accent); font-style: italic; white-space: pre-line; }
+.th.mark { background: var(--accent-soft); border-radius: 12px; padding: 10px 12px; margin-left: -12px; margin-right: -12px; }
+.th.new { animation: fadein .45s ease both; }
+@keyframes fadein { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .th.new { animation: none; } .prog i, .bar-p i { transition: none; } }
+
+.q {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  padding: 16px 16px 18px;
+  margin: 6px 0 24px;
+  scroll-margin-top: calc(84px + env(safe-area-inset-top));
+  scroll-margin-bottom: 24px;
+}
+.q-k { font-size: 15px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--accent); margin-bottom: 6px; }
+.q-t { font-size: 18px; font-weight: 600; line-height: 1.4; margin: 0 0 12px; }
+.opts { display: grid; gap: 10px; }
+.opt {
+  display: block;
+  width: 100%;
+  text-align: left;
+  min-height: 50px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--field);
+  font-size: 17px;
+  line-height: 1.35;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.opt:active { background: var(--accent-soft); }
+.opt:disabled { cursor: default; color: var(--text); opacity: 1; }
+.opt.good { border-color: var(--good); background: var(--good-bg); }
+.opt.bad { border-color: var(--bad); background: var(--bad-bg); }
+.opt.dim { opacity: .62; }
+.verdict { font-weight: 700; margin: 14px 0 4px; font-size: 17px; }
+.verdict.good { color: var(--good); }
+.verdict.bad { color: var(--bad); }
+.why { font-size: 17px; margin: 0; }
+
+.more { margin: 8px 0 0; }
+.chend { margin-top: 18px; }
+.next-k { display: block; font-size: 15px; font-weight: 500; opacity: .85; }
+
+/* ---------- итог и повторение ---------- */
+.top-line { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; color: var(--muted); margin-bottom: 8px; }
+.score { font-family: var(--serif); font-size: 54px; font-weight: 600; line-height: 1; margin: 6px 0 8px; font-variant-numeric: tabular-nums; }
+.res h2 { font-size: 26px; margin: 0 0 6px; }
+.res { margin-top: 20px; }
+.res .sub2 { color: var(--muted); margin-bottom: 4px; }
+.res .stack { margin-bottom: 18px; }
+.err { padding: 14px 0; border-top: 1px solid var(--line); }
+.err:first-of-type { margin-top: 12px; }
+.err b { display: block; font-weight: 600; }
+.err .ok { color: var(--good); display: block; margin-top: 2px; }
+.err small { display: block; color: var(--muted); font-size: 15px; margin-top: 2px; }
+.stack { display: grid; gap: 10px; margin-top: 18px; }
+.prog.big { height: 8px; border-radius: 4px; margin-bottom: 14px; }
+
+/* ---------- нижние окна ---------- */
+/* под открытым окном страница не прокручивается */
+html.lock { overflow: hidden; }
+#veil { position: fixed; inset: 0; background: rgba(20, 15, 8, .38); z-index: 40; }
+#sheet {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: min(600px, 100%);
+  max-height: 86vh;
+  max-height: 86dvh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  background: var(--card);
+  border-radius: 22px 22px 0 0;
+  box-shadow: 0 -8px 30px rgba(0, 0, 0, .18);
+  padding: 10px max(20px, env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  z-index: 50;
+  outline: none;
+}
+@media (min-width: 700px) and (min-height: 600px) {
+  #sheet { bottom: auto; top: 50%; transform: translate(-50%, -50%); border-radius: 22px; padding-bottom: 20px; }
+}
+.sh-grip { width: 40px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 10px; }
+#sheet h2 { font-size: 22px; margin: 6px 0 12px; }
+#sheet h3 { font-family: var(--sans); font-size: 15px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); margin: 18px 0 8px; }
+.seg { display: flex; gap: 6px; background: var(--field); border: 1px solid var(--line); border-radius: 14px; padding: 4px; }
+.seg button {
+  flex: 1;
+  min-height: 46px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 16px;
+  font-weight: 600;
+  touch-action: manipulation;
+}
+.seg button[aria-pressed="true"] { background: var(--card); color: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, .14); }
+.seg .s0 { font-family: var(--serif); font-size: 16px; }
+.seg .s1 { font-family: var(--serif); font-size: 20px; }
+.seg .s2 { font-family: var(--serif); font-size: 25px; }
+.sample { font-family: var(--serif); font-size: var(--fs); line-height: 1.55; margin: 12px 2px 0; }
+/* ---------- подсказки ---------- */
+#toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  max-width: calc(100% - 40px);
+  background: var(--text);
+  color: var(--bg);
+  padding: 12px 18px;
+  border-radius: 14px;
+  font-size: 16px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .2s;
+  z-index: 70;
+}
+#toast.on { opacity: 1; }
+
+@media (min-width: 700px) {
+  .hero h1 { font-size: 54px; }
+  .ch-head h1 { font-size: 34px; }
+  .card { padding: 24px; }
+}
+
+/* ===== личный код (блок рисует cloudBox из cloud.js) и «дочитали дальше на другом устройстве» ===== */
+.cl { margin-top: 18px; }
+.cl h4 { font-family: var(--sans); font-size: 15px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
+.cl p { margin: 0 0 10px; }
+.cl .muted { color: var(--muted); font-size: 16px; }
+.cl-f { display: flex; gap: 8px; }
+.cl .cl-in {
+  flex: 1 1 auto; min-width: 0; min-height: 48px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 14px;
+  background: var(--field); color: var(--text); font: 18px/1.3 var(--sans); text-transform: uppercase; letter-spacing: .06em;
+}
+.cl-in::placeholder { color: var(--muted); opacity: .75; }
+.cl-f .btn { flex: none; }
+.cl-f.ask { flex-wrap: wrap; }
+.cl-f.ask .cl-in, .cl-f.ask .btn { flex: 1 0 100%; }
+.cl .cl-msg { margin: 8px 0 0; color: var(--muted); font-size: 16px; }
+.cl .cl-msg.bad { color: var(--bad); }
+.cl .cl-msg:empty { display: none; }
+.cl-st { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.cl-st svg { flex: none; width: 26px; height: 26px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linejoin: round; }
+.cl-st.ok svg { stroke: var(--good); }
+.cl-st.bad svg { stroke: var(--bad); }
+.cl-c { white-space: nowrap; letter-spacing: .04em; font-variant-numeric: tabular-nums; -webkit-user-select: text; user-select: text; }
+.cl-c.big { font-size: 26px; font-weight: 700; letter-spacing: .08em; }
+.cl-b { display: flex; flex-wrap: wrap; gap: 8px; }
+.cl-b .btn { border: 1px solid var(--line); }
+.cl-b .btn.danger { background: transparent; color: var(--bad); }
+.cl-s { display: flex; flex-wrap: wrap; gap: 0 14px; margin: 0 -4px; }
+.cl-s button { min-height: 44px; padding: 0 4px; border: 0; background: none; font: 15px/1.3 var(--sans); color: var(--muted); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+/* ---------- заставка: страница книги ---------- */
+:root {
+  --sp-bg: #e9dfc8;
+  --sp-page: #f8f2e3;
+  --sp-edge: #d6c8a8;
+  --sp-ink: #33241a;
+  --sp-soft: #5b4634;
+  --sp-red: #9a3220;
+  --sp-wash: #efd9a8;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --sp-bg: #15100b;
+    --sp-page: #241b13;
+    --sp-edge: #3a2d20;
+    --sp-ink: #eee0c4;
+    --sp-soft: #cdb995;
+    --sp-red: #e8906c;
+    --sp-wash: #4a3620;
   }
-  textarea { min-height: 140px; resize: vertical; }
-  textarea:focus, input:focus { border-color: var(--accent); }
-
-  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
-  .btn.big { font-size: 32px; font-weight: 500; min-width: 64px; padding: 6px 16px; }
-  .counter { font-size: 56px; font-weight: 700; line-height: 1; min-width: 2ch; text-align: center; font-variant-numeric: tabular-nums; }
-
-  footer { text-align: center; font-size: 15px; color: var(--muted); margin-top: 32px; }
-
-  #toast {
-    position: fixed;
-    left: 50%;
-    top: calc(16px + env(safe-area-inset-top));
-    transform: translateX(-50%);
-    max-width: calc(100% - 32px);
-    padding: 12px 20px;
-    border-radius: 14px;
-    background: var(--text);
-    color: var(--bg);
-    font-size: 17px;
-    z-index: 101;
-    opacity: 0;
-    pointer-events: none;
-    transition: opacity .25s;
-  }
-  #toast.on { opacity: 1; }
-
-  @media (min-width: 700px) {
-    main { padding-top: 48px; }
-    h1 { font-size: 40px; }
-    .card { padding: 32px; }
-  }
-  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+}
+:root[data-theme="dark"] {
+  --sp-bg: #15100b;
+  --sp-page: #241b13;
+  --sp-edge: #3a2d20;
+  --sp-ink: #eee0c4;
+  --sp-soft: #cdb995;
+  --sp-red: #e8906c;
+  --sp-wash: #4a3620;
+}
+#splash {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  background: var(--sp-bg);
+  color: var(--sp-ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(16px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(76px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+  font-family: "Iowan Old Style", "Palatino", "Georgia", "Times New Roman", serif;
+  cursor: default;
+  -webkit-user-select: none;
+  user-select: none;
+  overflow: hidden;
+  transition: opacity .4s ease;
+}
+#splash.out { opacity: 0; pointer-events: none; }
+#splash.ready { cursor: pointer; }
+.sp-page {
+  width: 100%;
+  max-width: 560px;
+  max-height: 100%;
+  background: var(--sp-page);
+  border: 1px solid var(--sp-edge);
+  border-radius: 6px 14px 14px 6px;
+  box-shadow: 0 1px 0 var(--sp-edge), 0 12px 40px rgba(60, 40, 20, .16);
+  padding: 26px 22px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+.sp-title {
+  margin: 0;
+  font-size: clamp(20px, 6.2vw, 34px);
+  line-height: 1.15;
+  font-weight: 600;
+  color: var(--sp-red);
+  white-space: nowrap;
+  letter-spacing: .005em;
+  max-width: 100%;
+}
+.sp-title.wrap { white-space: normal; }
+.sp-sub { margin: 6px 0 0; font-size: 16px; line-height: 1.3; color: var(--sp-soft); font-style: italic; }
+.sp-body { width: 100%; display: flex; flex-direction: column; align-items: center; margin-top: 14px; }
+.sp-pic { order: -1; width: 100%; display: flex; justify-content: center; }
+.sp-text { width: 100%; }
+.sp-art { width: 100%; max-width: 360px; max-height: 44vh; height: auto; display: block; }
+.sp-art .ln { fill: none; stroke: var(--sp-ink); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; animation: spDraw var(--t, .9s) ease-in-out var(--d, 0s) both; }
+.sp-art .ln.thin { stroke-width: 1.4; }
+.sp-art .ln.red { stroke: var(--sp-red); }
+.sp-art .fl { fill: var(--sp-wash); stroke: none; animation: spFade .8s ease var(--d, 0s) both; }
+.sp-art .dot { fill: var(--sp-ink); stroke: none; animation: spFade .4s ease var(--d, 0s) both; }
+.sp-verse { margin: 10px 0 0; font-size: 22px; line-height: 1.42; font-style: italic; }
+.sp-verse span.l { display: block; }
+.sp-verse .w { display: inline-block; animation: spWord .7s ease var(--d, 0s) both; }
+.sp-src { margin: 10px 0 0; font-size: 15px; color: var(--sp-soft); animation: spFade .8s ease var(--d, 0s) both; }
+.sp-hint {
+  position: absolute;
+  left: 0; right: 0;
+  bottom: calc(26px + env(safe-area-inset-bottom));
+  text-align: center;
+  font-size: 17px;
+  color: var(--sp-soft);
+  opacity: 0;
+  transition: opacity 1s ease;
+  pointer-events: none;
+}
+#splash.ready .sp-hint { opacity: 1; }
+@keyframes spDraw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes spFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes spWord { from { opacity: 0; transform: translateY(6px); filter: blur(2px); } to { opacity: 1; transform: none; filter: none; } }
+/* рядом (текст | рисунок) — когда экран широкий; iPad стоя — одна колонка, но крупно */
+@media (min-width: 700px) {
+  .sp-page { max-width: 640px; padding: 40px 44px; border-radius: 8px; }
+  .sp-sub { font-size: 18px; }
+  .sp-art { max-width: 480px; max-height: 40vh; }
+  .sp-verse { font-size: 30px; margin-top: 18px; }
+  .sp-src { font-size: 17px; margin-top: 14px; }
+}
+@media (min-width: 900px) and (min-aspect-ratio: 1/1) {
+  .sp-page { max-width: 980px; padding: 40px 44px 40px; border-radius: 8px; }
+  .sp-sub { font-size: 18px; }
+  .sp-body { flex-direction: row; align-items: center; margin-top: 28px; gap: 0; }
+  .sp-text { flex: 1.25 1 0; padding-right: 30px; text-align: left; }
+  .sp-pic { flex: 1 1 0; padding-left: 30px; border-left: 1px solid var(--sp-edge); order: 0; }
+  .sp-art { max-width: 440px; max-height: 52vh; }
+  .sp-pic { padding-top: 0; }
+  .sp-verse { font-size: clamp(24px, 2.6vw, 30px); margin-top: 0; }
+  .sp-src { font-size: 17px; margin-top: 16px; }
+}
+/* низкие экраны (iPhone SE 320×568): рисунок и строфа поменьше, чтобы подпись оставалась в карточке */
+@media (max-height: 640px) and (max-width: 699px) {
+  .sp-page { padding: 18px 16px 16px; }
+  .sp-body { margin-top: 10px; }
+  .sp-art { max-width: 250px; max-height: 30vh; }
+  .sp-verse { font-size: 19px; line-height: 1.35; margin-top: 8px; }
+  .sp-src { margin-top: 8px; }
+}
+/* телефон боком: страница книги разворотом — строфа слева, рисунок справа, всё внутри карточки */
+@media (orientation: landscape) and (max-height: 500px) {
+  #splash { padding-top: calc(10px + env(safe-area-inset-top)); padding-bottom: calc(50px + env(safe-area-inset-bottom)); }
+  .sp-page { max-width: 900px; padding: 14px 26px 16px; border-radius: 8px; }
+  .sp-title { font-size: 24px; }
+  .sp-sub { font-size: 15px; margin-top: 2px; }
+  .sp-body { flex-direction: row; align-items: center; margin-top: 10px; }
+  .sp-text { flex: 1.25 1 0; padding-right: 22px; text-align: left; }
+  .sp-pic { flex: 1 1 0; padding-left: 22px; border-left: 1px solid var(--sp-edge); order: 0; }
+  .sp-art { max-width: 340px; max-height: calc(100vh - 160px); max-height: calc(100dvh - 160px); }
+  .sp-verse { font-size: 20px; line-height: 1.32; margin-top: 0; }
+  .sp-src { font-size: 15px; margin-top: 8px; }
+  .sp-hint { bottom: calc(14px + env(safe-area-inset-bottom)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #splash *, #splash { animation: none !important; transition: none !important; }
+}
+#app { --safe-b: env(safe-area-inset-bottom); }
 </style>
 </head>
 <body>
-<main>
-  <header>
-    <h1>Приложение</h1>
-    <div class="theme" role="group" aria-label="Тема">
-      <button type="button" data-theme-set="auto" title="Как в системе" aria-label="Как в системе"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" class="fill"/></svg></button>
-      <button type="button" data-theme-set="light" title="Светлая" aria-label="Светлая"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.5"/><path d="M12 1.5v3M12 19.5v3M1.5 12h3M19.5 12h3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"/></svg></button>
-      <button type="button" data-theme-set="dark" title="Тёмная" aria-label="Тёмная"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg></button>
-    </div>
-  </header>
-
-  <section class="card">
-    <h2>Здравствуйте!</h2>
-    <p>Это стартовое приложение из шаблона. Замените этот текст и примеры ниже на своё.</p>
-    <p class="muted">Добавьте на экран «Домой»: «Поделиться» → «На экран „Домой“».</p>
-  </section>
-
-  <section class="card">
-    <h2>Счётчик</h2>
-    <div class="row">
-      <button type="button" class="btn big" id="minus" aria-label="Меньше">−</button>
-      <div class="counter" id="count" aria-live="polite">0</div>
-      <button type="button" class="btn big" id="plus" aria-label="Больше">+</button>
-      <button type="button" class="btn ghost" id="reset">Сбросить</button>
-    </div>
-  </section>
-
-  <section class="card">
-    <h2>Заметка</h2>
-    <label for="note">Сохраняется на этом устройстве</label>
-    <textarea id="note" placeholder="Напишите что-нибудь…"></textarea>
-    <p class="muted" style="margin-top:12px">Новая версия приложения включится сама, когда вы его свернёте. Заметка останется на месте.</p>
-  </section>
-
-  <footer>Версия <span id="ver"></span> · <button type="button" class="btn ghost" id="checkupd" style="min-height:44px;font-size:15px;padding:6px 10px">проверить обновление</button></footer>
-</main>
+<div id="app"></div>
+<div id="veil" hidden></div>
+<div id="sheet" role="dialog" aria-modal="true" tabindex="-1" hidden></div>
 <div id="toast" role="status" aria-live="polite"></div>
-
 <script>
-(() => {
-  'use strict';
+const BOOKS = [{"id":"nekrasov","about":["Семь мужиков спорят, кому на Руси живётся хорошо, и отправляются искать счастливого человека. Время — первые годы после отмены крепостного права (1861). По дороге они встречают попа, помещика, крестьян, слушают их истории — и так перед нами проходит жизнь всего народа.","Порядок частей — как в большинстве изданий. В некоторых учебниках «Крестьянка» стоит перед «Последышем»."],"n":1,"author":"Н. А. Некрасов","title":"Кому на Руси жить хорошо","cloudRead":"nkz","cloudTest":"nkt","oldRead":"nekrasov_rus_v2","oldTest":"app--komu-na-rusi-zhit-horosho-:quiz100","parts":[{"title":"Часть первая","sub":"Пролог и главы «Поп», «Сельская ярмонка», «Пьяная ночь», «Счастливые», «Помещик»"},{"title":"Последыш","sub":"Князь Утятин и крестьянская «комедия»"},{"title":"Крестьянка","sub":"Жизнь Матрёны Тимофеевны Корчагиной"},{"title":"Пир — на весь мир","sub":"Песни, легенды и Гриша Добросклонов"}],"chapters":[{"id":"c0","part":0,"title":"Пролог","items":[{"k":"t","n":1,"text":"Некрасов писал поэму с 1863 по 1877 год и не успел закончить. Действие происходит вскоре после отмены крепостного права (1861)."},{"k":"t","n":2,"text":"Начало — как в сказке: не сказано ни года, ни места. На большой дороге встречаются **семь мужиков**.","quote":"В каком году — рассчитывай,\nВ какой земле — угадывай,\nНа столбовой дороженьке\nСошлись семь мужиков"},{"k":"t","n":3,"text":"Мужики — **временнообязанные**: по закону уже свободны, но пока не выкупили землю, обязаны работать на помещика или платить ему."},{"k":"t","n":4,"text":"Названия мест «говорящие»: губерния Подтянутая, уезд Терпигорев, волость Пустопорожняя, деревни Заплатово, Дырявино, Разутово, Знобишино, Горелово, Неелово, Неурожайка. Всё это — про бедность и терпение."},{"k":"t","n":5,"text":"Мужики заспорили о главном вопросе поэмы:","quote":"Кому живётся весело,\nВольготно на Руси?"},{"k":"q","id":"q0","text":"Что значит, что мужики «временнообязанные»?","opts":["Они ещё обязаны работать или платить помещику","Их временно забрали в солдаты","Они наняты на работу на время"],"good":0,"why":"После 1861 года крестьяне стали свободными, но до выкупа земли оставались «временно обязанными» помещику."},{"k":"t","n":6,"text":"Ответы разные: **Роман** — помещику, **Демьян** — чиновнику, **Лука** — попу."},{"k":"t","n":7,"text":"**Братья Губины, Иван и Митродор**, — купцу; старик **Пахом** — вельможе, министру; **Пров** — царю."},{"k":"t","n":8,"text":"Заметьте: все называют тех, кто **выше** мужика. Что счастье может быть у самого народа, им в голову не приходит."},{"k":"t","n":9,"text":"Каждый стоит на своём. Мужики забывают, куда шли, спорят до ночи, разводят костёр и в конце концов дерутся."},{"k":"t","n":10,"text":"Шум будит весь лес: откликается эхо, сбегаются звери, слетаются птицы. Пахом ловит птенчика пеночки."},{"k":"q","id":"q1","text":"Кому, по мнению Луки, живётся лучше всех?","opts":["Купцу","Попу","Царю"],"good":1,"why":"Лука уверен, что лучше всех живётся попу. Первая же встреча это проверит."},{"k":"t","n":11,"text":"Мать-пеночка просит отпустить птенца и за это рассказывает, где спрятана **скатерть-самобранка**. Она будет кормить мужиков в пути."},{"k":"t","n":12,"text":"Пеночка предупреждает: больше ведра водки в день просить нельзя. Раз и два исполнится, а на третий быть беде. А их одежда в дороге не износится."},{"k":"t","n":13,"text":"Мужики дают зарок: не возвращаться домой, пока не узнают, **кому живётся весело, вольготно на Руси**. Так начинается их путешествие."},{"k":"q","id":"q2","text":"Что пеночка дала мужикам в обмен на птенца?","opts":["Кошелёк с деньгами","Скатерть-самобранку","Волшебные сапоги"],"good":1,"why":"Пеночка рассказала, где зарыта скатерть-самобранка. Это сказочный элемент: число семь, говорящая птица, волшебный предмет."}]},{"id":"c1","part":0,"title":"Глава I. Поп","items":[{"k":"t","n":14,"text":"Первым странники встречают **попа**. Лука задаёт ему вопрос: сладко ли живётся?"},{"k":"t","n":15,"text":"Поп сначала спрашивает, что такое счастье, и сам отвечает:","quote":"В чём счастие, по-вашему?\nПокой, богатство, честь —\nНе так ли, други милые?"},{"k":"t","n":16,"text":"**Покоя нет.** Попа зовут к больным и умирающим в любой час и в любую погоду — отказать он не может."},{"k":"t","n":17,"text":"Тяжелее всего — видеть чужое горе: слёзы сирот, плач вдов, смерть."},{"k":"t","n":18,"text":"**Богатства нет.** Раньше доход давали помещики: свадьбы, крестины, похороны в усадьбах. Теперь они разъехались по городам и за границу."},{"k":"q","id":"q3","text":"Из каких трёх вещей, по словам попа, состоит счастье?","opts":["Здоровье, семья, вера","Покой, богатство, честь","Свобода, земля, воля"],"good":1,"why":"Покой, богатство, честь — и поп по очереди доказывает, что у него нет ни одного из трёх."},{"k":"t","n":19,"text":"Остались крестьяне, а они нищие. Брать с бедняков последнее совестно, но иначе попу не прожить."},{"k":"t","n":20,"text":"**Чести нет.** Народ сочиняет про попов насмешливые сказки и песни, встретить попа считается дурной приметой."},{"k":"t","n":21,"text":"Поп уходит, а мужики набрасываются на Луку: вот тебе и сладкая поповская жизнь. Вывод: поп не счастлив."}]},{"id":"c2","part":0,"title":"Глава II. Сельская ярмонка","items":[{"k":"t","n":22,"text":"Странники приходят на ярмарку в **село Кузьминское** — богатое, торговое и очень грязное. («Ярмонка» — старое народное слово, то же, что «ярмарка».)"},{"k":"t","n":23,"text":"Ярмарка шумит: торгуют, пьют, пляшут, смеются. Больше всего в селе питейных заведений."},{"k":"q","id":"q4","text":"Где проходит ярмарка?","opts":["В селе Кузьминском","В уездном городе","В деревне Заплатово"],"good":0,"why":"Ярмарка — в богатом, но грязном торговом селе Кузьминском."},{"k":"t","n":24,"text":"У лавки горюет **старик Вавила**: обещал внучке козловые ботинки, а деньги пропил."},{"k":"t","n":25,"text":"Ботинки ему покупает **барин Павлуша Веретенников** — он собирает народные песни и пословицы. Вавила от радости даже забыл сказать спасибо."},{"k":"t","n":26,"text":"В лавке с книжками народ покупает лубок: портреты генералов, глупые книжки вроде «Милорда глупого»."},{"k":"t","n":27,"text":"Авторское отступление — мечта о просвещении народа:","quote":"Когда мужик не Блюхера\nИ не милорда глупого —\nБелинского и Гоголя\nС базара понесёт?"},{"k":"t","n":28,"text":"Народ толпится у балагана с Петрушкой и хохочет. К вечеру вся ярмарка пьяна."},{"k":"q","id":"q5","text":"Кто купил ботинки внучке Вавилы?","opts":["Поп","Помещик Оболт-Оболдуев","Барин Павлуша Веретенников"],"good":2,"why":"Веретенников — собиратель песен и пословиц. Он ещё появится в следующей главе."}]},{"id":"c3","part":0,"title":"Глава III. Пьяная ночь","items":[{"k":"t","n":29,"text":"Ночью народ расходится с ярмарки. Вся дорога — пьяные: кто падает в канаву, кто поёт, кто ругается."},{"k":"t","n":30,"text":"Бабы спорят, у кого дома хуже. Странники слушают разговоры — это живая картина народной жизни."},{"k":"t","n":31,"text":"Веретенников записывает песни и пословицы, а потом упрекает мужиков: пьют до одури, оттого и бедны."},{"k":"t","n":32,"text":"Ему отвечает **Яким Нагой** из деревни Босово:","quote":"Он до смерти работает,\nДо полусмерти пьёт!.."},{"k":"t","n":33,"text":"Портрет Якима: грудь впалая, лицо в морщинах, как трещины на высохшей земле. Он похож на саму землю-матушку."},{"k":"q","id":"q6","text":"Кто заступился за мужиков, когда их упрекали в пьянстве?","opts":["Яким Нагой","Вавила","Ермил Гирин"],"good":0,"why":"Яким Нагой — один из главных народных голосов первой части."},{"k":"t","n":34,"text":"Яким говорит: пьянство меряют, а горе и непосильный труд никто не меряет.","quote":"Нет меры хмелю русскому.\nА горе наше меряли?\nРаботе мера есть?"},{"k":"t","n":35,"text":"Смысл: мужик пьёт не от природной распущенности, а от тяжёлой жизни."},{"k":"t","n":36,"text":"Судьба Якима: жил в Петербурге, вздумал тягаться с купцом — попал в тюрьму, вернулся в деревню и стал пахать землю."},{"k":"t","n":37,"text":"Сыну он купил лубочные картинки и сам их полюбил. На пожаре Яким первым делом спасал **картинки**, а скопленные 35 рублей расплавились в комок."},{"k":"t","n":38,"text":"Даже в нищете мужик тянется к красоте — эту деталь учителя любят спрашивать."},{"k":"q","id":"q7","text":"Что Яким Нагой спасал на пожаре в первую очередь?","opts":["Деньги","Картинки","Иконы"],"good":1,"why":"Картинки. А 35 рублей сплавились в комок — за него потом дали всего 11 рублей."}]},{"id":"c4","part":0,"title":"Глава IV. Счастливые","items":[{"k":"t","n":39,"text":"На людной площади странники с ведром водки объявляют: кто докажет, что счастлив, — того угостим."},{"k":"t","n":40,"text":"Приходит **дьячок**: счастье, мол, в благодушии да в шкалике водки. Его прогоняют ни с чем."},{"k":"t","n":41,"text":"**Старуха** хвалится: у неё на грядке уродилась крупная репа. Над ней смеются."},{"k":"t","n":42,"text":"**Солдат с медалями**: в двадцати сражениях был — не убит, били палками — выжил, голодал — не умер. Ему наливают."},{"k":"t","n":43,"text":"**Каменотёс-олончанин** хвалится силой. Ему отвечает мужик с одышкой: сам когда-то хвастал силой, надорвался и теперь едет умирать домой."},{"k":"q","id":"q8","text":"Чем «счастлив» солдат?","opts":["У него большая пенсия","Он прошёл войны и остался жив","Его отпустили домой богатым"],"good":1,"why":"Его «счастье» — просто выжить. Это и есть горькое «мужицкое счастье»."},{"k":"t","n":44,"text":"**Бывший дворовый** князя Переметьева гордится, что был «любимым рабом» и от барских объедков нажил подагру — «благородную» болезнь. Его прогоняют."},{"k":"t","n":45,"text":"**Белорус** счастлив, что теперь ест вдоволь хлеба — раньше жевал хлеб с мякиной."},{"k":"t","n":46,"text":"Ведро пустеет, а настоящих счастливых нет. Мужики подводят итог:","quote":"Эй, счастие мужицкое!\nДырявое с заплатами,\nГорбатое с мозолями,\nПроваливай домой!"},{"k":"t","n":47,"text":"Из толпы советуют: ищите **Ермила Гирина** — вот кто счастлив."},{"k":"t","n":48,"text":"Ермил — честный человек: был писарем, потом мир выбрал его **бурмистром** (управляющим из крестьян). Судил по правде, денег не брал."},{"k":"q","id":"q9","text":"Почему прогнали бывшего дворового?","opts":["Он украл водку","Он гордился своим рабством и «барской» болезнью","Он не захотел пить"],"good":1,"why":"Он считает счастьем быть любимым рабом барина. Для странников это позор, а не счастье."},{"k":"t","n":49,"text":"История с мельницей: её продавали с торгов, соперник — купец Алтынников. Ермилу срочно нужна была тысяча рублей."},{"k":"t","n":50,"text":"Ермил прямо на базарной площади попросил денег у народа — и люди сразу собрали ему нужную сумму."},{"k":"t","n":51,"text":"Через неделю Ермил вернул долг всем до копейки. Остался лишний рубль, хозяин не нашёлся — Ермил отдал его нищим."},{"k":"t","n":52,"text":"Был у Ермила и грех: он выгородил младшего брата от рекрутчины, отдав в солдаты сына вдовы Ненилы Власьевой. Потом раскаялся, чуть не повесился и добился, чтобы парня вернули."},{"k":"t","n":53,"text":"Кажется, у Ермила есть всё: покой, богатство, честь. Но рассказчик добавляет: Ермил **сидит в остроге**. Почему — в поэме прямо не сказано: рассказ о бунте в вотчине помещика Обрубкова обрывается."},{"k":"t","n":54,"text":"Вывод: даже честный и уважаемый человек на Руси не защищён. Счастье Ермила — правда и уважение народа, но и его настигает беда."},{"k":"q","id":"q10","text":"Как Ермил Гирин добыл деньги на мельницу?","opts":["Занял у купца Алтынникова","Попросил у народа на базарной площади","Продал свой дом"],"good":1,"why":"Люди поверили ему на слово — а он вернул всё до копейки. Это главный эпизод про Ермила."}]},{"id":"c5","part":0,"title":"Глава V. Помещик","items":[{"k":"t","n":55,"text":"По дороге мчится коляска. В ней помещик — круглый, усатый, румяный, с сигарой: **Гаврила Афанасьевич Оболт-Оболдуев**."},{"k":"t","n":56,"text":"Приняв мужиков за разбойников, он выхватывает пистолет. Узнав, в чём дело, смеётся, садится на коврик, слуга подаёт ему херес."},{"k":"t","n":57,"text":"Помещик хвастает родом: предок — татарин Оболдуй, который забавлял царицу медведем; по матери род идёт от князя Щепина, пытавшегося поджечь Москву. Гордиться тут, по сути, нечем."},{"k":"t","n":58,"text":"С тоской вспоминает «золотое время» крепостного права: псовая охота, пиры, мужики несут подарки."},{"k":"t","n":59,"text":"Власть у него была безграничная:","quote":"Закон — моё желание!\nКулак — моя полиция!"},{"k":"q","id":"q11","text":"О чём тоскует помещик?","opts":["О молодости и здоровье","О временах крепостного права","О службе в армии"],"good":1,"why":"Он скучает по безграничной власти над крестьянами — до реформы 1861 года."},{"k":"t","n":60,"text":"Он уверяет, что правил «по-отечески»: наказывал любя, на Пасху христосовался с мужиками."},{"k":"t","n":61,"text":"Странники про себя понимают, что случилось:","quote":"Порвалась цепь великая,\nПорвалась — расскочилася:\nОдним концом по барину,\nДругим по мужику!.."},{"k":"t","n":62,"text":"Смысл: реформа ударила по обоим — помещик потерял власть и доход, а мужик так и не зажил лучше."},{"k":"t","n":63,"text":"Теперь усадьбы разрушаются, леса вырубают, крестьяне на барина не работают. А сам помещик трудиться не умеет и не хочет — он дворянин."},{"k":"t","n":64,"text":"Слышен колокольный звон. Помещик говорит: звонят не по крестьянину — по жизни помещичьей. И рыдает."},{"k":"t","n":65,"text":"Итог первой части: счастливого не нашли ни «наверху» (поп, помещик), ни «внизу» (крестьяне)."},{"k":"q","id":"q12","text":"Что значат слова «Порвалась цепь великая… одним концом по барину, другим по мужику»?","opts":["Отмена крепостного права ударила и по помещику, и по крестьянину","Мужики порвали цепь и сбежали","Помещик посадил мужиков на цепь"],"good":0,"why":"«Цепь» — крепостное право. Её отмена изменила жизнь обоих, но счастья не принесла никому."}]},{"id":"c6","part":1,"title":"Последыш","items":[{"k":"t","n":66,"text":"Странники выходят к Волге. Идёт сенокос, на лугах работают крестьяне деревни Вахлаки."},{"k":"t","n":67,"text":"По реке плывёт барская семья: старый **князь Утятин** по прозвищу **Последыш**, его сыновья, невестки, дети. Рядом — бурмистр **Влас**."},{"k":"t","n":68,"text":"Князь велит разметать готовый стог: сено, мол, сырое. Сено сухое, но мужики молча выполняют нелепый приказ."},{"k":"t","n":69,"text":"Странники удивлены: ведь крепостное право отменили — почему мужики слушаются? Влас объясняет."},{"k":"t","n":70,"text":"Узнав об отмене крепостного права, старый князь не поверил, разгневался — и его хватил удар."},{"k":"q","id":"q13","text":"Почему князя Утятина прозвали «Последышем»?","opts":["Он младший сын в семье","Он последний «крепостник», который живёт так, будто реформы не было","Он всегда приходит последним"],"good":1,"why":"Последыш — последний помещик старого, крепостного времени."},{"k":"t","n":71,"text":"Наследники боятся: если старик узнает правду, он лишит их наследства."},{"k":"t","n":72,"text":"Они уговаривают крестьян разыграть комедию — притвориться, что крепостное право не отменено. За это обещают отдать им заливные луга после смерти князя."},{"k":"t","n":73,"text":"Влас играть не захотел и бурмистром быть отказался. Его место занял **Клим Лавин** — хвастун и бездельник, ему эта комедия по душе."},{"k":"t","n":74,"text":"**Ипат** — «холоп примерный»: князь в шутку купал его зимой в проруби, а Ипат благодарен и гордится барской «милостью»."},{"k":"t","n":75,"text":"Только **Агап Петров** не стал притворяться и в лицо выругал князя."},{"k":"q","id":"q14","text":"Кто из крестьян отказался участвовать в комедии и выругал князя?","opts":["Клим Лавин","Ипат","Агап Петров"],"good":2,"why":"Агап Петров — единственный, кто не стерпел унижения."},{"k":"t","n":76,"text":"Князь велит высечь Агапа. Мужики хитрят: напоили его, заперли на конюшне, и он громко кричал для вида."},{"k":"t","n":77,"text":"Но к утру Агап умер — не вынес позора."},{"k":"t","n":78,"text":"Князь устраивает на лугу обед; мужики изображают покорность, Клим произносит льстивые речи."},{"k":"t","n":79,"text":"Один из странников не выдерживает и хохочет. Его спасает находчивая баба: говорит князю, что смеялся её сын-дурачок."},{"k":"t","n":80,"text":"В тот же день у князя случается второй удар — и он умирает."},{"k":"q","id":"q15","text":"Получили ли крестьяне обещанные луга?","opts":["Да, сразу после смерти князя","Нет, наследники обманули — идёт тяжба","Луга купил Клим"],"good":1,"why":"Наследники обещание не выполнили. Комедия унизила крестьян и ничего им не дала."},{"k":"t","n":81,"text":"Смысл главы: крепостное право отменено, но рабская привычка подчиняться живёт и в барах, и в мужиках."}]},{"id":"c7","part":2,"title":"Пролог","items":[{"k":"t","n":82,"text":"Странники решают искать счастливых среди женщин. Им указывают на **Матрёну Тимофеевну Корчагину** из села Клин — её прозвали «губернаторшей»."},{"k":"t","n":83,"text":"Матрёна — около 38 лет, статная, красивая, строгая. Сначала ей некогда — идёт уборка хлеба. Странники помогают ей жать, и вечером она рассказывает свою жизнь."}]},{"id":"c8","part":2,"title":"Глава 1. До замужества","items":[{"k":"t","n":84,"text":"Детство в родительском доме было счастливым: её любили, хотя работать она начала с пяти лет."},{"k":"t","n":85,"text":"Посватался **Филипп Корчагин**, печник из чужой деревни. Матрёна поплакала, но вышла замуж."},{"k":"q","id":"q16","text":"Как прозвали Матрёну Тимофеевну?","opts":["Барыня","Губернаторша","Вдовушка"],"good":1,"why":"Почему «губернаторша» — узнаем в седьмой главе."}]},{"id":"c9","part":2,"title":"Глава 2. Песни","items":[{"k":"t","n":86,"text":"В доме мужа ей тяжело: свёкор, свекровь и золовки попрекают и заваливают работой. Муж уходит на заработки в Петербург."},{"k":"t","n":87,"text":"Её жизнь рассказана через народные песни: о злой свекрови, о том, как муж однажды побил её."},{"k":"t","n":88,"text":"Рождается первенец **Дёмушка** — её единственная радость. К ней пристаёт управляющий Ситников."}]},{"id":"c10","part":2,"title":"Глава 3. Савелий, богатырь святорусский","items":[{"k":"t","n":89,"text":"Единственный, кто её жалел, — дед **Савелий**, отец свёкра. Огромный, похожий на медведя, живёт в отдельной светёлке."},{"k":"t","n":90,"text":"Родные дразнят его «клеймёным, каторжным». Он отвечает гордо:","quote":"Клеймёный, да не раб!"},{"k":"q","id":"q17","text":"Кто говорит о себе «Клеймёный, да не раб!»?","opts":["Яким Нагой","Дед Савелий","Ермил Гирин"],"good":1,"why":"Савелий был на каторге (отсюда клеймо), но душой рабом не стал."},{"k":"t","n":91,"text":"История Савелия: его деревня Корёжина стояла в глуши. Помещик Шалашников порол мужиков за оброк, а они терпели."},{"k":"t","n":92,"text":"Потом прислали управляющего-немца **Христиана Христианыча Фогеля**. Он хитростью заставил мужиков построить дорогу и закабалил их полностью."},{"k":"t","n":93,"text":"Мужики долго терпели. Однажды Савелий толкнул Фогеля в яму, и мужики с криком «Наддай!» закопали его живым."},{"k":"t","n":94,"text":"Савелия приговорили к 20 годам каторги и 20 годам поселения. Его вывод о терпении:","quote":"Недотерпеть — пропасть,\nПеретерпеть — пропасть!"},{"k":"t","n":95,"text":"Савелий — «богатырь святорусский»: в нём сила народа и терпение, которое может кончиться бунтом."},{"k":"q","id":"q18","text":"Что сделали мужики с немцем Фогелем?","opts":["Выгнали из деревни","Закопали живым в яму","Пожаловались губернатору"],"good":1,"why":"Это бунт: терпение кончилось. За это Савелий попал на каторгу."}]},{"id":"c11","part":2,"title":"Глава 4. Дёмушка","items":[{"k":"t","n":96,"text":"Матрёна оставляла Дёмушку с дедом, когда работала в поле. Однажды Савелий задремал — и свиньи загрызли ребёнка."},{"k":"t","n":97,"text":"Приезжают становой и лекарь, подозревают Матрёну и прямо при ней вскрывают тело сына. Горе Матрёны страшное."},{"k":"t","n":98,"text":"Савелий кается и уходит в монастырь. Матрёна прощает его."}]},{"id":"c12","part":2,"title":"Глава 5. Волчица","items":[{"k":"t","n":99,"text":"Проходят годы, у Матрёны рождаются ещё дети. Сын **Федот**, восьми лет, пасёт овец; волчица утаскивает овцу."},{"k":"t","n":100,"text":"Федот догоняет волчицу, но видит, что она голодная, с волчатами, — и отдаёт ей овцу. Мальчика должны высечь."},{"k":"t","n":101,"text":"Матрёна ложится под розги вместо сына."},{"k":"q","id":"q19","text":"Как Матрёна спасла сына Федота от наказания?","opts":["Заплатила за овцу","Легла под розги вместо него","Упросила старосту"],"good":1,"why":"Матрёна приняла наказание на себя — ещё одна деталь о её силе и любви."}]},{"id":"c13","part":2,"title":"Глава 6. Трудный год","items":[{"k":"t","n":102,"text":"Неурожай, голод. Свекровь винит Матрёну: она, мол, надела чистую рубаху на Рождество — вот беда и пришла."},{"k":"t","n":103,"text":"Мужа Филиппа забирают в солдаты не в очередь. Матрёна беременна, семья остаётся без кормильца."}]},{"id":"c14","part":2,"title":"Глава 7. Губернаторша","items":[{"k":"t","n":104,"text":"Зимней ночью Матрёна идёт в город к губернатору. У его дома ей становится плохо — она рожает."},{"k":"t","n":105,"text":"Помогает жена губернатора **Елена Александровна**: крестит ребёнка (Лиодорушку) и добивается, чтобы мужа вернули. Отсюда прозвище — «губернаторша»."},{"k":"q","id":"q20","text":"Кто помог вернуть мужа Матрёны из солдат?","opts":["Дед Савелий","Жена губернатора Елена Александровна","Бурмистр Влас"],"good":1,"why":"Добрая губернаторша — редкий в поэме пример помощи «сверху»."}]},{"id":"c15","part":2,"title":"Глава 8. Бабья притча","items":[{"k":"t","n":106,"text":"Матрёна отвечает странникам:","quote":"Не дело — между бабами\nСчастливую искать!.."},{"k":"t","n":107,"text":"Она пересказывает притчу старушки-богомолки:","quote":"Ключи от счастья женского,\nОт нашей вольной волюшки,\nЗаброшены, потеряны\nУ Бога самого!"},{"k":"t","n":108,"text":"Смысл части: жизнь крестьянки — непосильный труд, побои, смерть детей, бесправие. Но в Матрёне огромная сила духа."},{"k":"q","id":"q21","text":"Что говорит Матрёна о женском счастье?","opts":["Что она самая счастливая на селе","Что ключи от женского счастья потеряны","Что счастье — в богатстве"],"good":1,"why":"Ключи «потеряны у Бога самого» — среди крестьянок счастливых нет."}]},{"id":"c16","part":3,"title":"Вступление","items":[{"k":"t","n":109,"text":"После смерти Последыша вахлаки устраивают пир. На нём — странники, староста **Влас**, семинаристы **Савва и Гриша Добросклоновы**, сыновья бедного дьячка."}]},{"id":"c17","part":3,"title":"Горькое время — горькие песни","items":[{"k":"t","n":110,"text":"Поют песни о крестьянской доле: «Весёлая» (весёлая только по названию), «Барщинная», «Голодная» — о вечно голодном мужике."}]},{"id":"c18","part":3,"title":"Про холопа примерного — Якова верного","items":[{"k":"t","n":111,"text":"Рассказ о **Якове** — верном слуге жестокого помещика **Поливанова**. Барин бил его, а Яков служил преданно."},{"k":"t","n":112,"text":"Когда у барина отнялись ноги, Яков возил и нянчил его."},{"k":"t","n":113,"text":"Племянник Якова, **Гриша**, хотел жениться на девушке **Арише**. Барин сам её приглядел — и отдал Гришу в рекруты."},{"k":"t","n":114,"text":"Яков завёз барина в глухой Чёртов овраг и повесился там на дереве. Беспомощный барин всю ночь провёл рядом с телом."},{"k":"q","id":"q22","text":"Как отомстил Яков барину?","opts":["Убил его","Завёз в овраг и повесился у него на глазах","Ушёл от него в город"],"good":1,"why":"Не поднял руку на барина, но наказал его страшнее: оставил одного в овраге рядом со своим телом."},{"k":"t","n":115,"text":"Вывод о рабской преданности:","quote":"Люди холопского звания —\nСущие псы иногда:\nЧем тяжелей наказания,\nТем им милей господа."}]},{"id":"c19","part":3,"title":"О двух великих грешниках","items":[{"k":"t","n":116,"text":"Богомолец **Ионушка** рассказывает легенду о **Кудеяре** — атамане разбойников, который раскаялся."},{"k":"t","n":117,"text":"Старец велел ему срубить ножом огромный дуб — тогда грехи простятся."},{"k":"t","n":118,"text":"Мимо проезжал **пан Глуховский** и хвастал, что мучает своих холопов без зазрения совести. Кудеяр убил пана — и дуб тут же рухнул."},{"k":"q","id":"q23","text":"Почему рухнул дуб в легенде о Кудеяре?","opts":["Кудеяр наконец перерезал ствол","Кудеяр убил жестокого пана — грехи прощены","Дуб разбило молнией"],"good":1,"why":"Смысл легенды: убить угнетателя — не грех, а искупление."}]},{"id":"c20","part":3,"title":"Крестьянский грех","items":[{"k":"t","n":119,"text":"**Игнат Прохоров** рассказывает: старый адмирал перед смертью дал **вольную** восьми тысячам своих крестьян и отдал её старосте **Глебу**."},{"k":"t","n":120,"text":"Наследник подкупил Глеба, и тот сжёг вольную. Тысячи людей остались крепостными."},{"k":"t","n":121,"text":"Вахлаки признают: это самый страшный грех — предать своих. Это общий крестьянский грех."},{"k":"q","id":"q24","text":"В чём «крестьянский грех» Глеба?","opts":["Он убил барина","Он за деньги сжёг вольную своих односельчан","Он отказался работать"],"good":1,"why":"Предательство своих ради денег — самый страшный грех, по мнению крестьян."}]},{"id":"c21","part":3,"title":"Доброе время — добрые песни","items":[{"k":"t","n":122,"text":"**Гриша Добросклонов** — сын бедного дьячка и рано умершей матери Домны. Рос впроголодь, учится в семинарии."},{"k":"t","n":123,"text":"Мать пела ему грустную песню «Солёная». С пятнадцати лет Гриша твёрдо решил: жить для счастья родной вахлачины, всего народа."},{"k":"t","n":124,"text":"Гриша сочиняет песни. Самая известная — «Русь»:","quote":"Ты и убогая,\nТы и обильная,\nТы и могучая,\nТы и бессильная,\nМатушка-Русь!"},{"k":"t","n":125,"text":"В ней — вера в силу народа:","quote":"Рать подымается —\nНеисчислимая!\nСила в ней скажется\nНесокрушимая!"},{"k":"q","id":"q25","text":"Кто такой Гриша Добросклонов?","opts":["Сын помещика","Сын дьячка, семинарист, мечтающий служить народу","Солдат, вернувшийся с войны"],"good":1,"why":"Гриша — «народный заступник», ответ поэмы на вопрос о счастье."},{"k":"t","n":126,"text":"Автор говорит о его будущем:","quote":"Ему судьба готовила\nПуть славный, имя громкое\nНародного заступника,\nЧахотку и Сибирь."},{"k":"t","n":127,"text":"Финал поэмы:","quote":"Быть бы нашим странникам\nПод родною крышею,\nЕсли б знать могли они,\nЧто творилось с Гришею."},{"k":"t","n":128,"text":"То есть счастливый найден — это Гриша. Но странники об этом так и не узнали."},{"k":"t","n":129,"text":"Главная мысль поэмы: счастье — не богатство, не чин и не покой, а жизнь ради других и борьба за счастье народа."},{"k":"q","id":"q26","text":"Кого в финале поэмы автор считает по-настоящему счастливым?","opts":["Помещика Оболт-Оболдуева","Матрёну Тимофеевну","Гришу Добросклонова"],"good":2,"why":"Гриша счастлив, потому что живёт ради народа, — хотя впереди у него чахотка и Сибирь."}]}],"test":[{"ch":"c0","text":"Сколько мужиков сошлись на столбовой дороженьке?","opts":["Семь","Шесть","Восемь","Пять"],"why":"Семь мужиков из семи смежных деревень.","th":2},{"ch":"c0","text":"Кем по своему положению были мужики-странники?","opts":["Временнообязанными крестьянами","Дворовыми людьми","Государственными крестьянами","Вольными хлебопашцами"],"why":"Временнообязанные — крестьяне после реформы 1861 года, которые ещё отрабатывали повинности помещику.","th":3},{"ch":"c0","text":"Из какого уезда были странники?","opts":["Терпигорева","Недыханьева","Пустопорожнего","Испуганного"],"why":"Терпигорев уезд, Пустопорожняя волость. Недыханьев уезд Испуганной губернии — из рассказа про Ермила.","th":4},{"ch":"c0","text":"Какая деревня НЕ из тех, откуда родом странники?","opts":["Босово","Заплатово","Неелово","Знобишино"],"why":"Босово — деревня Якима Нагого. Странники — из Заплатова, Дырявина, Разутова, Знобишина, Горелова, Неелова, Неурожайки.","th":4},{"ch":"c0","text":"Что объединяет названия деревень странников?","opts":["Они рассказывают о бедности и бедах крестьян","Они даны по фамилиям помещиков, владевших ими","Они даны по ремёслам, которыми славились жители","Они даны по рекам и лесам вокруг"],"why":"Заплаты, дыры, разутые, зябнут, горят, не едят, неурожай — «говорящие» названия.","th":4},{"ch":"c0","text":"Кого счастливцем назвал Роман?","opts":["Помещика","Чиновника","Купца","Министра"],"why":"Роман — помещика, Демьян — чиновника, Лука — попа, братья Губины — купца, Пахом — министра, Пров — царя.","th":6},{"ch":"c0","text":"Кого счастливцем назвал Демьян?","opts":["Чиновника","Помещика","Попа","Царя"],"why":"Демьян — чиновника.","th":6},{"ch":"c0","text":"Кого счастливцем назвал Лука?","opts":["Попа","Купца","Помещика","Чиновника"],"why":"Лука — попа.","th":6},{"ch":"c0","text":"Кого счастливцем назвали братья Губины?","opts":["Купца","Министра","Чиновника","Царя"],"why":"Братья Иван и Митродор Губины — «купчине толстопузому».","th":7},{"ch":"c0","text":"Кого счастливцем назвал Пахом?","opts":["Министра, «вельможного боярина»","Царя","Купца, богатого торговца","Помещика с большой усадьбой и садом"],"why":"Старик Пахом — вельможного боярина, министра государева.","th":7},{"ch":"c0","text":"Кого счастливцем назвал Пров?","opts":["Царя","Министра","Попа","Купца"],"why":"Пров — царя.","th":7},{"ch":"c0","text":"Чем закончился спор мужиков в первую ночь?","opts":["Дракой","Жеребьёвкой","Мирным уговором","Судом у старосты"],"why":"Спорили до ночи и подрались, а потом заметили птенчика.","th":9},{"ch":"c0","text":"Кто поймал птенчика пеночки?","opts":["Пахом","Пров","Лука","Демьян"],"why":"Пахом. За птенчика пеночка открыла, где скатерть самобраная.","th":10},{"ch":"c0","text":"Где была спрятана скатерть самобраная?","opts":["В коробочке под двумя старыми соснами","В дупле старой берёзы на лесной опушке","Под жерновом заброшенной мельницы","В часовенке у дороги"],"why":"Пеночка указала поляну с двумя старыми соснами, под ними закопана коробочка."},{"ch":"c0","text":"Что пеночка ответила на просьбу заворожить одежду?","opts":["Сказала, что одежду будет чинить, стирать и сушить скатерть самобранная","Велела им сначала поймать для неё ещё одного птенчика в лесу","Пообещала показать счастливого","Отказала и велела просить об этом самого царя"],"why":"«Все скатерть самобранная чинить, стирать, просушивать вам будет...»","th":12},{"ch":"c0","text":"Какой зарок дали странники?","opts":["Не возвращаться домой, пока не узнают, кому живётся хорошо","Не пить вина до конца пути","Дойти до самого царя и спросить у него самого, кто живёт счастливо","Каждый день молиться в церкви, пока не кончится путь"],"why":"Пока спор не решён — по домам не идут.","th":13},{"ch":"c21","text":"С кем из «кандидатов в счастливцы» странники так и не поговорили?","opts":["С царём","С попом","С помещиком","С крестьянкой"],"why":"До купца, министра и царя странники так и не дошли."},{"ch":"c1","text":"Из чего, по словам попа, складывается счастье?","opts":["Покой, богатство, честь","Воля, богатство, слава","Покой, здоровье, вера","Честь, власть, достаток"],"why":"Поп сам называет три условия и показывает, что ни одного у него нет.","th":15},{"ch":"c1","text":"Почему у попа нет покоя?","opts":["Его зовут к больным и умирающим в любую погоду и в любое время","Его постоянно проверяет начальство и требует от него подробных отчётов","Прихожане вечно жалуются на него","Он годами судится с помещиком за церковную землю"],"why":"Умирающий ждёт — поп едет и в мороз, и в распутицу, и ночью.","th":16},{"ch":"c1","text":"Почему у попа нет богатства?","opts":["Помещики разъехались, а крестьяне сами нищие","Он всё раздал бедным прихожанам и нищим странникам","Он проиграл его в карты","Его ограбили разбойники"],"why":"Раньше кормились от богатых усадеб, теперь приход обеднел.","th":18},{"ch":"c1","text":"Почему у попа нет чести?","opts":["Народ сочиняет о попах насмешливые сказки и песни, встретить попа — дурная примета","Его лишили сана за пьянство, и прихожане отвернулись","Его не уважает помещик","Его обвинили в краже церковных денег, и об этом знает вся округа и всё его начальство"],"why":"Народ зовёт попов «породой жеребячьею», слагает о них «сказки балагурные и песни непристойные», боится встречи с попом в дороге.","th":20},{"ch":"c2","text":"Где проходила ярмарка?","opts":["В селе Кузьминском","В селе Клин","В деревне Босово","В селе Столбняки"],"why":"Богатое торговое село Кузьминское.","th":22},{"ch":"c2","text":"Что старик Вавила обещал внучке?","opts":["Козловые ботиночки","Красный платок","Бусы","Пряник"],"why":"Козловые — из козьей кожи.","th":24},{"ch":"c2","text":"Кто выручил Вавилу и купил ботиночки?","opts":["Павлуша Веретенников","Ермил Гирин","Сами странники","Яким Нагой"],"why":"Веретенников купил ботиночки, а Вавила схватил их и убежал — на радостях даже спасибо забыл сказать.","th":25},{"ch":"c2","text":"Чем занимался Павлуша Веретенников?","opts":["Собирал и записывал народные песни и пословицы","Скупал у крестьян лён и хлеб, чтобы перепродать в городе","Служил писарем у князя","Лечил крестьян"],"why":"Барин-собиратель фольклора: записывает в книжку, что говорят мужики.","th":25},{"ch":"c2","text":"О чём мечтает автор в сцене у книжной лавки?","opts":["Чтобы мужик понёс с базара Белинского и Гоголя, а не лубочные книжки","Чтобы мужик выучил грамоту и стал писарем в волостном правлении у старшины","Чтобы мужик перестал пить","Чтобы мужик покупал на ярмарке поменьше пряников и лент"],"why":"«Когда мужик не Блюхера и не милорда глупого — Белинского и Гоголя с базара понесёт?»","th":27},{"ch":"c3","text":"Кто такой Яким Нагой?","opts":["Крестьянин из деревни Босово","Бурмистр из села Клин","Дворовый князя Переметьева","Брат Ермила Гирина"],"why":"«В деревне Босове Яким Нагой живет, он до смерти работает, до полусмерти пьет!..».","th":32},{"ch":"c3","text":"С кем спорит Яким Нагой?","opts":["С Павлушей Веретенниковым, который упрекает мужиков в пьянстве","С попом","Со странниками, которые расспрашивают его, счастлив ли он","С бурмистром, который требует с мужиков все недоимки за прошлый год"],"why":"Веретенников говорит: мужики пьют до одури. Яким заступается за мужиков.","th":32},{"ch":"c3","text":"Почему, по словам Якима, мужики пьют?","opts":["Работа и горе у мужика безмерны","Так велит обычай праздника","Мужикам нечего делать","Водка на Руси дешёвая"],"why":"«Нет меры хмелю русскому. А горе наше меряли? Работе мера есть?» — Яким защищает народ.","th":34},{"ch":"c3","text":"Почему Яким когда-то оказался в тюрьме?","opts":["Вздумал тягаться с купцом","Украл барского коня","Поднял бунт","Не заплатил оброк"],"why":"Жил в Питере, «с купцом тягаться вздумалось» — и угодил в тюрьму.","th":36},{"ch":"c3","text":"Что Яким спасал из пожара?","opts":["Картинки","Иконы","Деньги","Лошадь"],"why":"Яким бросился спасать любимые картинки; иконы спасала жена.","th":37},{"ch":"c3","text":"Что случилось со скопленными деньгами Якима во время пожара?","opts":["Рубли сплавились в один ком","Их украли соседи","Их спасла жена","Их отнял барин"],"why":"Тридцать пять рублей слились в ком серебра.","th":37},{"ch":"c4","text":"Чем странники угощали тех, кто докажет своё счастье?","opts":["Водкой","Хлебом и солью","Деньгами","Чаем с сахаром"],"why":"Набежала толпа «счастливых» — каждый хотел выпить.","th":39},{"ch":"c4","text":"Чем хвасталась старушка-«счастливица»?","opts":["Уродилась крупная репа","Выдала замуж дочь","Корова принесла двух телят","Внук выучился грамоте"],"why":"На малой гряде — до тысячи реп. Странники посмеялись: «Ступай домой, старушка!»","th":41},{"ch":"c4","text":"Чем гордился «счастливый» солдат?","opts":["Был в двадцати сражениях — и не убит","Отслужил всего год и рано вернулся домой","Дослужился до офицера","Вернулся со службы богатым"],"why":"Его «счастье» — в двадцати сражениях не убит, бит палками, а жив.","th":42},{"ch":"c4","text":"Чем гордился каменотёс-олончанин?","opts":["Силой","Богатством","Удачной женитьбой","Грамотой"],"why":"Молодой и здоровый, он хвалился силой — но странники видели и надорвавшегося силача.","th":43},{"ch":"c4","text":"Чем гордился дворовый князя Переметьева?","opts":["Был любимым рабом и болел «благородной» подагрой","Выкупился на волю и открыл свою лавку в губернском городе","Знал грамоту и служил писарем","Ни разу за всю службу не был наказан барином"],"why":"Холоп, гордый своим рабством. Странники прогнали его без угощения.","th":44},{"ch":"c4","text":"Как отчество Ермила Гирина?","opts":["Ильич","Петрович","Яковлевич","Тимофеевич"],"why":"Ермил Ильич Гирин."},{"ch":"c4","text":"Что Ермил Гирин хотел купить на торгах?","opts":["Мельницу","Землю под пашню","Лавку на ярмарке","Лес"],"why":"Мельницу на торгах хотел перебить у Ермила купец Алтынников.","th":49},{"ch":"c4","text":"С кем Ермил соперничал на торгах?","opts":["С купцом Алтынниковым","С купцом Губиным","С помещиком Обрубковым","С бурмистром Власом"],"why":"Купец Алтынников сговорился с приказными, но Ермил успел привезти деньги.","th":49},{"ch":"c4","text":"Как Ермил добыл деньги на мельницу?","opts":["Попросил у народа на базарной площади, и люди собрали","Взял в долг у купца Алтынникова под очень большие проценты","Продал избу и всю скотину, а остальное занял у брата","Получил от князя"],"why":"Народ поверил Ермилу и собрал деньги, а Ермил потом вернул всем долг до копейки.","th":50},{"ch":"c4","text":"Какой грех был на совести Ермила?","opts":["Вместо брата отдал в рекруты сына Ненилы Власьевой","Утаил мирские деньги, собранные на покупку мельницы","Обманул купца на торгах","Донёс барину на соседа, который рубил барский лес"],"why":"Брат Митрий остался дома, а забрали сына Ненилы Власьевой.","th":52},{"ch":"c4","text":"Как звали старуху, чьего сына отдали в рекруты вместо брата Ермила?","opts":["Ненила Власьева","Матрёна Тимофеевна","Елена Александровна","Домна"],"why":"Ермил покаялся перед миром, и сына Ненилы Власьевой вернули.","th":52},{"ch":"c4","text":"Где Ермил Гирин оказывается в конце рассказа о нём?","opts":["В остроге","На своей мельнице","В монастыре","На каторге в Сибири"],"why":"Поп говорит, что Ермил сидит в остроге, и начинает рассказ о бунте в вотчине Обрубкова, но не досказывает — за что Ермил в остроге, в поэме прямо не сказано.","th":53},{"ch":"c4","text":"О бунте в чьей вотчине начинает рассказывать поп, когда говорит, что Ермил в остроге?","opts":["Помещика Обрубкова","Князя Утятина","Помещика Поливанова","Пана Глуховского"],"why":"Вотчина Обрубкова — Испуганной губернии, уезда Недыханьева, деревня Столбняки.","th":53},{"ch":"c5","text":"Как зовут помещика из главы «Помещик»?","opts":["Гаврила Афанасьевич Оболт-Оболдуев","Князь Утятин","Господин Поливанов","Павлуша Веретенников"],"why":"Румяный, осанистый помещик лет шестидесяти.","th":55},{"ch":"c5","text":"За кого помещик сначала принял странников?","opts":["За разбойников","За беглых солдат","За богомольцев","За бунтовщиков"],"why":"Помещик выхватил пистолет — решил, что на него напали.","th":56},{"ch":"c5","text":"Чем Оболт-Оболдуев гордится больше всего?","opts":["Древним дворянским родом","Богатством имения","Военной службой","Своей образованностью"],"why":"Род идёт от татарина Оболдуя, который потешал государыню медведем.","th":57},{"ch":"c5","text":"Что помещик вспоминает о прежней жизни с восторгом?","opts":["Псовую охоту, пиры и власть над крестьянами","Учёбу в университете и весёлую жизнь в столице","Службу в Петербурге","Путешествия за границу, в Париж и Италию"],"why":"Барская жизнь до реформы — «Кого хочу — помилую, кого хочу — казню».","th":58},{"ch":"c5","text":"Что возмущает помещика в советах, которые ему дают?","opts":["Ему, дворянину, предлагают учиться и трудиться","Ему предлагают продать имение","Ему советуют переехать в город","Ему советуют отпустить всех крестьян на волю без выкупа"],"why":"«Я не крестьянин — лапотник — я божиею милостью российский дворянин!»","th":63},{"ch":"c5","text":"О чём слова «Порвалась цепь великая… одним концом по барину, другим по мужику»?","opts":["Об отмене крепостного права","О войне","О неурожае и голоде","О разорении купцов"],"why":"Реформа ударила и по барину, и по мужику.","th":62},{"ch":"c6","text":"Кто такой Последыш?","opts":["Старый князь Утятин","Помещик Оболт-Оболдуев","Помещик Поливанов","Пан Глуховский"],"why":"Последыш — прозвище князя Утятина, «последнего» крепостника.","th":67},{"ch":"c6","text":"Почему старого князя Утятина хватил удар?","opts":["Он разгневался, узнав об отмене крепостного права","Проиграл имение в карты","Умер его старший сын","Узнал, что сгорела его усадьба вместе с конюшнями"],"why":"После удара князь стал полубезумным стариком.","th":70},{"ch":"c6","text":"Почему наследники уговорили крестьян делать вид, что крепостное право не отменено?","opts":["Боялись, что разгневанный князь лишит их наследства","Так велел губернатор, чтобы в уезде не было беспорядков","Крестьяне ещё не знали о реформе","Князь пригрозил продать деревню"],"why":"Сыновья уговорили мужиков разыгрывать комедию, пока старик жив.","th":71},{"ch":"c6","text":"Как называют крестьян деревни Последыша?","opts":["Вахлаки","Корёжинцы","Кузьминцы","Босовцы"],"why":"Деревня называется Вахлаки — отсюда и «вахлаки».","th":66},{"ch":"c6","text":"Кто отказался быть бурмистром в этой комедии?","opts":["Влас","Клим Лавин","Ипат","Агап Петров"],"why":"Старик Влас не захотел ломать комедию.","th":73},{"ch":"c6","text":"Кто стал бурмистром на время комедии?","opts":["Клим Лавин","Влас","Агап Петров","Ермил Гирин"],"why":"Болтун и пройдоха Клим охотно согласился.","th":73},{"ch":"c6","text":"Кто не выдержал и прямо высказал князю правду?","opts":["Агап Петров","Клим Лавин","Ипат","Влас"],"why":"Агап обругал князя — тот потребовал наказать бунтовщика.","th":75},{"ch":"c6","text":"Что случилось с Агапом Петровым?","opts":["Его для вида «наказали», напоили — к утру он умер","Его отдали в солдаты вместо младшего брата","Его засекли розгами насмерть на барской конюшне при всех","Он ушёл из деревни"],"why":"Вместо порки в конюшне поили вином — Агап кричал для вида, а к утру скончался.","th":76},{"ch":"c6","text":"Кто такой Ипат?","opts":["Бывший дворовый, гордый своим холопством","Бунтовщик, поднявший вахлаков против князя","Сын князя Утятина","Новый бурмистр"],"why":"«А я князей Утятиных холоп — и весь тут сказ!»","th":74},{"ch":"c6","text":"Какой нелепый приказ дал князь на сенокосе?","opts":["Разметать сухой стог: сено, мол, сырое","Скосить луг заново","Сжечь сено","Перевезти всё сено в усадьбу до вечера"],"why":"Сено сухое, но князь объявил его сырым — и мужики послушно «исполнили».","th":68},{"ch":"c6","text":"Что стало с Последышем?","opts":["Вскоре умер от второго удара","Узнал правду и отпустил крестьян","Уехал в Петербург","Сошёл с ума и прожил ещё много лет"],"why":"Комедия кончилась смертью князя.","th":80},{"ch":"c7","text":"В какое село пошли странники, чтобы найти Матрёну Тимофеевну?","opts":["В Клин","В Кузьминское","В Босово","В Корёжину"],"why":"Им посоветовали: идите в Клин, спросите Матрёну Тимофеевну.","th":82},{"ch":"c7","text":"Как фамилия Матрёны Тимофеевны?","opts":["Корчагина","Гирина","Добросклонова","Губина"],"why":"Матрёна Тимофеевна Корчагина.","th":82},{"ch":"c7","text":"Сколько лет было Матрёне?","opts":["Около 38","Около 25","Около 50","Около 60"],"why":"«Лет тридцати осьми».","th":83},{"ch":"c7","text":"Как странники уговорили Матрёну рассказать о жизни?","opts":["Пообещали помочь с жатвой","Угостили водкой","Заплатили деньгами","Обещали найти её мужа"],"why":"Шла страда — странники помогли убрать хлеб.","th":83},{"ch":"c8","text":"Какой была жизнь Матрёны до замужества?","opts":["Счастливой, в дружной непьющей семье","Тяжёлой: она рано осталась круглой сиротой","Голодной: семья нищенствовала","Она служила горничной у барыни"],"why":"«Мне счастье в девках выпало» — это единственное светлое время её жизни.","th":84},{"ch":"c8","text":"Как звали мужа Матрёны?","opts":["Филипп","Ермил","Клим","Яков"],"why":"Филипп Корчагин, по мастерству печник.","th":85},{"ch":"c10","text":"Кем был Савелий для Матрёны?","opts":["Дедом её мужа","Её отцом","Её свёкром","Её дядей"],"why":"Савелий — отец свёкра, «богатырь святорусский».","th":89},{"ch":"c10","text":"На кого был похож Савелий?","opts":["На медведя","На волка","На орла","На старого дуба"],"why":"Огромный, с большущей сивой гривой, сгорбленный — как медведь.","th":89},{"ch":"c10","text":"Где в молодости жили Савелий и его односельчане?","opts":["В глухой Корёжине, среди лесов и болот","В селе Кузьминском","В Петербурге, куда барин отпускал их на заработки","В селе Клин"],"why":"В Корёжину барину было не добраться — жилось вольнее.","th":91},{"ch":"c10","text":"Как помещик Шалашников выбивал оброк из корёжинцев?","opts":["Жестоко порол их","Отбирал скот","Сдавал всех в солдаты","Сажал в острог"],"why":"Порол нещадно, но корёжинцы стояли — «богатыри».","th":91},{"ch":"c10","text":"Почему, по словам Савелия, мужики терпят?","opts":["Потому что они богатыри","Потому что боятся Бога","Потому что не знают другой жизни","Потому что ждут царской милости"],"why":"«А потому терпели мы, что мы — богатыри».","th":95},{"ch":"c10","text":"Чем немец Фогель закабалил корёжинцев?","opts":["Заставил их проложить дорогу к своей деревне","Отнял у них землю и раздал её соседнему помещику","Обложил тройным оброком","Переселил их в город"],"why":"По дороге в глушь пришла и барская власть.","th":92},{"ch":"c10","text":"За что Савелий попал на каторгу?","opts":["Вместе с мужиками закопал живьём немца-управляющего Фогеля","Убил помещика Шалашникова, когда тот драл корёжинцев за оброк","Поджёг барскую усадьбу вместе с другими корёжинцами","Ограбил купца на дороге"],"why":"Двадцать лет каторги и двадцать лет поселения.","th":93},{"ch":"c10","text":"Как Савелий отвечает, когда его дразнят каторжником?","opts":["«Клеймёный, да не раб!»","«Я князей Утятиных холоп!»","«Бог простит!»","«Терпи, казак!»"],"why":"Каторга не сделала его рабом. «Я князей Утятиных холоп» — это Ипат.","th":90},{"ch":"c11","text":"Что случилось с первенцем Матрёны Дёмушкой?","opts":["Савелий задремал, и младенца загрызли свиньи","Утонул в реке, пока Матрёна была на покосе","Умер от горячки в голодный год у свекрови","Его забрал барин"],"why":"Самое страшное горе Матрёны.","th":96},{"ch":"c11","text":"Что сделали власти после гибели Дёмушки?","opts":["Учинили следствие и вскрыли тело ребёнка","Наказали Савелия розгами и сослали в Сибирь","Отправили Матрёну в острог","Ничего не стали делать"],"why":"Матрёну ещё и заподозрили в сговоре с Савелием.","th":97},{"ch":"c11","text":"Куда ушёл Савелий после гибели Дёмушки?","opts":["В монастырь, каяться","Обратно в Сибирь","На заработки в Петербург","В лес, жить отшельником"],"why":"Ушёл в Песочный монастырь на покаяние.","th":98},{"ch":"c12","text":"Почему Матрёна легла под розги?","opts":["Вместо сына Федота, который отдал овцу голодной волчице","Вместо мужа, когда тот был в солдатах","За то, что сама не вышла на барщину в страду, а осталась дома","За ссору со свекровью"],"why":"Восьмилетний подпасок Федот отдал овцу голодной волчице. Помещик простил подпаска «по младости, по глупости», а «бабу дерзкую» велел наказать.","th":101},{"ch":"c13","text":"Какая беда случилась в «трудный год»?","opts":["Мужа Матрёны забрали в солдаты не в очередь","Сгорела изба вместе со всем скопленным добром","Умерли родители Матрёны","Барин отнял надел"],"why":"Да ещё голод. Беременная Матрёна пошла искать правды в город.","th":103},{"ch":"c14","text":"Как звали губернаторшу, которая помогла Матрёне?","opts":["Елена Александровна","Ненила Власьевна","Анна Павловна","Домна Тимофеевна"],"why":"Она вернула Филиппа и крестила новорождённого сына Матрёны.","th":105},{"ch":"c14","text":"Как назвали сына Матрёны, которого крестила губернаторша?","opts":["Лиодор","Федот","Дёмушка","Гриша"],"why":"За эту историю Матрёну и прозвали «губернаторшей».","th":105},{"ch":"c15","text":"К какому выводу приходит Матрёна в конце рассказа?","opts":["Ключи от женского счастья потеряны — среди баб счастливую не искать","Она счастливее всех в деревне","Счастье — в детях, и у неё оно есть, раз все её дети живы и здоровы","Счастье можно купить, были бы только деньги у мужика"],"why":"«Бабья притча»: ключи от счастья женского заброшены, потеряны у Бога самого.","th":107},{"ch":"c16","text":"По какому поводу пируют вахлаки?","opts":["Празднуют смерть Последыша — конец барской власти","Празднуют свадьбу","Празднуют богатый урожай и окончание тяжёлой страды","Провожают рекрутов в солдаты всей деревней"],"why":"Последыш умер — вахлаки гуляют.","th":109},{"ch":"c18","text":"Как звали барина Якова?","opts":["Поливанов","Шалашников","Обрубков","Утятин"],"why":"Помещик Поливанов — жестокий и скупой.","th":111},{"ch":"c18","text":"Почему Яков решил отомстить барину?","opts":["Барин отдал в рекруты его племянника Гришу","Барин выгнал его со двора после многих лет службы","Барин не отпустил его на богомолье","Барин отнял у него землю"],"why":"Яков служил барину верно, а барин так отплатил ему.","th":113},{"ch":"c18","text":"Как Яков отомстил барину?","opts":["Завёз его в глухой овраг и повесился у него на глазах","Убил барина","Сбежал от него в Сибирь","Поджёг барскую усадьбу и ушёл в разбойники"],"why":"Самая страшная месть «верного» холопа.","th":114},{"ch":"c18","text":"Почему Поливанов не смог выбраться из оврага сам?","opts":["У него отнялись ноги","Он был слепой","Его привязали к дереву","Он был пьян"],"why":"Безногого барина Яков возил и носил сам — и бросил его в овраге.","th":112},{"ch":"c19","text":"Кто такой Кудеяр?","opts":["Атаман разбойников, ставший монахом-отшельником","Помещик-самодур, мучивший своих крестьян","Беглый солдат","Староста Глеб, сжёгший завещание старого адмирала"],"why":"Легенда «О двух великих грешниках».","th":116},{"ch":"c19","text":"Сколько разбойников было у Кудеяра?","opts":["Двенадцать","Семь","Сорок","Сто"],"why":"«Было двенадцать разбойников, был Кудеяр-атаман»."},{"ch":"c19","text":"Чем Кудеяр должен был срубить огромный дуб?","opts":["Тем же ножом, которым убивал людей","Простым топором, который ему дали в монастыре","Голыми руками","Пилой"],"why":"Так ему было велено: срубишь дуб — грехи прощены.","th":117},{"ch":"c19","text":"Когда рухнул дуб Кудеяра?","opts":["Когда Кудеяр убил жестокого пана Глуховского","Когда Кудеяр помолился в последний раз","Когда прошло сто лет","Когда в дуб ударила молния во время грозы"],"why":"Убийство мучителя людей сняло с Кудеяра грех.","th":118},{"ch":"c20","text":"В чём «крестьянский грех»?","opts":["Староста Глеб сжёг завещание, по которому адмирал давал вольную крестьянам","Мужики выдали властям бунтовщика, который поднял соседнюю деревню против барина","Мужики отказались платить оброк","Крестьянин убил своего барина"],"why":"Глеб продал наследнику волю восьми тысяч душ.","th":120},{"ch":"c21","text":"Кто отец Гриши Добросклонова?","opts":["Дьячок Трифон","Поп из Иванькова","Бурмистр Влас","Яков верный"],"why":"Гриша и его брат Савва — сыновья дьячка."},{"ch":"c21","text":"Где учится Гриша Добросклонов?","opts":["В семинарии","В гимназии","В университете","Нигде, он неграмотен"],"why":"Семинарист, полуголодный, но мечтает служить народу.","th":122},{"ch":"c21","text":"О чём песня Гриши «Русь»?","opts":["О Руси убогой и обильной, могучей и бессильной","О тяжёлой барщине и непосильном оброке, что давят мужика","О матери-крестьянке","О разбойнике Кудеяре"],"why":"«Ты и убогая, ты и обильная, ты и могучая, ты и бессильная, матушка-Русь!»","th":124},{"ch":"c21","text":"Какую судьбу автор предсказывает Грише?","opts":["Славу народного заступника, чахотку и Сибирь","Богатство и почёт","Сан епископа","Тихую жизнь сельского дьячка"],"why":"«Ему судьба готовила путь славный, имя громкое народного заступника, чахотку и Сибирь».","th":126},{"ch":"c21","text":"Кого в итоге автор показывает по-настоящему счастливым?","opts":["Гришу Добросклонова","Матрёну Тимофеевну","Ермила Гирина","Савелия"],"why":"Счастье — жить для народа.","th":128},{"ch":"c21","text":"Узнали ли странники, кто счастлив?","opts":["Нет: «если б знать могли они, что творилось с Гришею»","Да, и вернулись домой","Да, и пошли к царю рассказать ему об этом","Нет, они поссорились и разошлись по домам"],"why":"Читатель узнаёт ответ, а странники — нет.","th":127}],"splash":[{"src":"Пролог","v":["В каком году — рассчитывай,","В какой земле — угадывай,","На столбовой дороженьке","Сошлись семь мужиков:"],"art":[["ln","","M10 112 C60 108 90 111 120 109 S200 107 230 111"],["ln thin","","M14 110 C38 96 62 97 86 109"],["ln thin","","M150 108 C172 93 198 92 224 106"],["ln","","M96 196 C108 160 116 132 119 110"],["ln","","M182 196 C152 160 132 132 124 110"],["ln thin","","M140 190 C134 168 129 146 122 124"],["ln","","M56 182 L56 112 M66 182 L66 112 M53 112 L69 112"],["ln red","","M56 128 L66 136 M56 148 L66 156 M56 168 L66 176"],["fl","","M68 118 L90 118 L96 124 L90 130 L68 130 Z"],["ln","","M68 118 L90 118 L96 124 L90 130 L68 130 Z"],["ln","","M206 182 L206 150 M206 150 C192 148 192 130 206 124 C220 130 220 148 206 150"],["ln thin","","M150 58 q6 -6 12 0 q6 -6 12 0 M180 44 q5 -5 10 0 q5 -5 10 0"],["ln thin","","M20 188 l4 -10 l4 10 M224 186 l4 -10 l4 10"]]},{"src":"Пролог","v":["Кому живется весело,","Вольготно на Руси?"],"art":[["ln","","M10 174 C80 169 160 169 230 174"],["ln","","M16 171 L20 129 Q28 123 36 129 L40 171 M36 116 a8 8 0 1 1 -16 0 a8 8 0 1 1 16 0 M18 110 L38 110 M21 110 L23 103 L33 103 L35 110 M22 122 Q28 132 34 122 M25 139 L31 139"],["ln","","M47 171 L51 123 Q59 117 67 123 L71 171 M67 110 a8 8 0 1 1 -16 0 a8 8 0 1 1 16 0 M50 104 Q59 93 68 104 Z M53 116 Q59 126 65 116 M56 133 L62 133"],["ln","","M78 171 L82 133 Q90 127 98 133 L102 171 M98 120 a8 8 0 1 1 -16 0 a8 8 0 1 1 16 0 M80 114 L100 114 M83 114 L85 107 L95 107 L97 114 M84 126 Q90 136 96 126 M87 143 L93 143"],["ln","","M108 171 L112 119 Q120 113 128 119 L132 171 M128 106 a8 8 0 1 1 -16 0 a8 8 0 1 1 16 0 M111 100 Q120 89 129 100 Z M114 112 Q120 122 126 112 M117 129 L123 129"],["ln","","M138 171 L142 131 Q150 125 158 131 L162 171 M158 118 a8 8 0 1 1 -16 0 a8 8 0 1 1 16 0 M140 112 L160 112 M143 112 L145 105 L155 105 L157 112 M144 124 Q150 134 156 124 M147 141 L153 141"],["ln","","M169 171 L173 125 Q181 119 189 125 L193 171 M189 112 a8 8 0 1 1 -16 0 a8 8 0 1 1 16 0 M172 106 Q181 95 190 106 Z M175 118 Q181 128 187 118 M178 135 L184 135"],["ln","","M200 171 L204 135 Q212 129 220 135 L224 171 M220 122 a8 8 0 1 1 -16 0 a8 8 0 1 1 16 0 M202 116 L222 116 M205 116 L207 109 L217 109 L219 116 M206 128 Q212 138 218 128 M209 145 L215 145"]]},{"src":"Пролог","v":["Эй, скатерть самобранная!","Попотчуй мужиков!"],"art":[["fl","","M24 170 L216 170 L196 112 L44 112 Z"],["ln","","M24 170 L216 170 L196 112 L44 112 Z"],["ln red","","M34 160 l6 -6 l6 6 l6 -6 l6 6 l6 -6 l6 6 l6 -6 l6 6 l6 -6 l6 6 l6 -6 l6 6 l6 -6 l6 6 l6 -6 l6 6 l6 -6 l6 6 l6 -6 l6 6 l6 -6 l6 6 l6 -6 l6 6 l6 -6 l6 6 l6 -6 l6 6 l6 -6 l6 6"],["ln thin","","M30 170 L29 179 M42 170 L41 179 M54 170 L53 179 M66 170 L65 179 M78 170 L77 179 M90 170 L89 179 M102 170 L101 179 M114 170 L113 179 M126 170 L125 179 M138 170 L137 179 M150 170 L149 179 M162 170 L161 179 M174 170 L173 179 M186 170 L185 179 M198 170 L197 179 M210 170 L209 179"],["ln","","M76 142 C78 112 140 112 142 142 Z"],["ln thin","","M92 126 l6 8 M106 122 l6 8 M120 126 l6 8"],["ln thin","","M96 104 c-4 -6 4 -10 0 -16 M118 104 c-4 -6 4 -10 0 -16"],["ln","","M150 150 C150 164 186 164 188 150 Z M188 150 C198 142 204 136 210 126"],["ln thin","","M52 156 C52 146 66 146 66 156 Z M56 146 L62 146 L59 141 Z"]]},{"src":"Пролог. Слова пеночки","v":["Пусти на волю птенчика!","За птенчика за малого","Я выкуп дам большой."],"art":[["ln thin","","M14 86 C70 92 120 90 176 74 M60 90 C66 80 78 80 82 88 M156 79 C160 69 172 67 176 75"],["fl","","M88 84 C86 68 104 60 114 66 C118 58 130 58 133 66 C135 73 128 77 122 77 C120 84 106 88 92 86 Z"],["ln","","M88 84 C86 68 104 60 114 66 C118 58 130 58 133 66 C135 73 128 77 122 77 C120 84 106 88 92 86 Z"],["ln","","M89 80 L70 82 L82 74"],["ln red","","M133 66 L141 68 L133 70"],["dot","","124 65 1.8"],["ln thin","","M98 74 C106 70 114 72 117 79"],["ln thin","","M104 87 L102 92 M112 86 L112 91"],["fl","","M70 184 L170 184 L170 146 L70 146 Z"],["ln","","M70 184 L170 184 L170 146 L70 146 Z"],["ln","","M70 146 L84 118 L184 118 L170 146 M84 118 L84 112 L184 112 L184 118"],["ln red","","M114 156 h12 v10 h-12 Z M120 160 v3"],["ln thin","","M78 176 c8 -10 16 0 24 -6 M138 170 c8 6 16 -4 24 6"],["ln thin red","","M96 108 l-4 -10 M126 104 v-12 M156 108 l4 -10"]]},{"src":"Крестьянка. Бабья притча","v":["Ключи от счастья женского,","От нашей вольной волюшки","Заброшены, потеряны","У бога самого!"],"art":[["ln","","M118 60 a22 22 0 1 1 -44 0 a22 22 0 1 1 44 0"],["ln","rotate(24 96 60)","M104 90 a8 8 0 1 1 -16 0 a8 8 0 1 1 16 0 M96 98 L96 154 M96 148 l9 0 l0 6 M96 138 l7 0"],["ln","rotate(0 96 60)","M104 92 a8 8 0 1 1 -16 0 a8 8 0 1 1 16 0 M96 100 L96 156 M96 150 l9 0 l0 6 M96 140 l7 0"],["ln","rotate(-24 96 60)","M104 90 a8 8 0 1 1 -16 0 a8 8 0 1 1 16 0 M96 98 L96 154 M96 148 l9 0 l0 6 M96 138 l7 0"],["ln thin red","","M96 38 L96 22 M86 22 L106 22"],["ln","","M186 190 C182 150 178 120 178 70 M178 76 c-8 -3 -9 -11 -4 -14 c3 4 5 9 4 14 M178 76 c8 -3 9 -11 4 -14 c-3 4 -5 9 -4 14 M178.66666666666666 87 c-8 -3 -9 -11 -4 -14 c3 4 5 9 4 14 M178.66666666666666 87 c8 -3 9 -11 4 -14 c-3 4 -5 9 -4 14 M179.33333333333334 98 c-8 -3 -9 -11 -4 -14 c3 4 5 9 4 14 M179.33333333333334 98 c8 -3 9 -11 4 -14 c-3 4 -5 9 -4 14 M180 109 c-8 -3 -9 -11 -4 -14 c3 4 5 9 4 14 M180 109 c8 -3 9 -11 4 -14 c-3 4 -5 9 -4 14 M180.66666666666666 120 c-8 -3 -9 -11 -4 -14 c3 4 5 9 4 14 M180.66666666666666 120 c8 -3 9 -11 4 -14 c-3 4 -5 9 -4 14"],["ln","","M206 190 C209 150 212 120 212 84 M212 90 c-8 -3 -9 -11 -4 -14 c3 4 5 9 4 14 M212 90 c8 -3 9 -11 4 -14 c-3 4 -5 9 -4 14 M211.5 101 c-8 -3 -9 -11 -4 -14 c3 4 5 9 4 14 M211.5 101 c8 -3 9 -11 4 -14 c-3 4 -5 9 -4 14 M211 112 c-8 -3 -9 -11 -4 -14 c3 4 5 9 4 14 M211 112 c8 -3 9 -11 4 -14 c-3 4 -5 9 -4 14 M210.5 123 c-8 -3 -9 -11 -4 -14 c3 4 5 9 4 14 M210.5 123 c8 -3 9 -11 4 -14 c-3 4 -5 9 -4 14 M210 134 c-8 -3 -9 -11 -4 -14 c3 4 5 9 4 14 M210 134 c8 -3 9 -11 4 -14 c-3 4 -5 9 -4 14"]]},{"src":"Пир на весь мир. Эпилог. «Русь»","v":["Ты и убогая,","Ты и обильная,","Ты и могучая,","Ты и бессильная,","Матушка-Русь!"],"art":[["ln","","M10 122 C80 118 160 118 230 122"],["fl","","M150 121 A22 22 0 0 1 194 121 Z"],["ln red","","M150 121 A22 22 0 0 1 194 121"],["ln thin red","","M142.8 114.3 L133.0 112.1 M148.5 102.3 L140.7 96.1 M159.0 94.0 L154.6 85.0 M172.0 91.0 L172.0 81.0 M185.0 94.0 L189.4 85.0 M195.5 102.3 L203.3 96.1 M201.2 114.3 L211.0 112.1"],["ln","","M114 122 C100 140 150 150 120 170 C100 184 110 192 102 198"],["ln","","M124 122 C114 140 170 148 142 170 C126 184 138 192 142 198"],["ln","","M40 122 L40 98 L58 98 L58 122 M44 122 L44 112 Q49 106 54 112 L54 122"],["ln","","M40 98 C38 86 49 82 49 78 C49 82 60 86 58 98 M49 78 L49 70 M45 73 L53 73"],["ln thin","","M14 146 C40 142 70 142 94 146 M14 164 C40 160 66 160 90 165 M14 182 C36 178 60 178 84 184"],["ln thin","","M222 168 L222 134 M222 134 C210 132 210 116 222 110 C234 116 234 132 222 134 M222 154 l5 -2 M222 144 l-4 -2"],["ln thin","","M70 64 q5 -5 10 0 q5 -5 10 0 M96 50 q4 -4 8 0 q4 -4 8 0"]]}]}];
+'use strict';
+// ===================== «Литература»: общее =====================
+// BOOKS вставляется при сборке (tools/build.py) из папок books/:
+//   { id, author, title, about: [], parts: [{title, sub}], cloudRead, cloudTest, oldRead, oldTest,
+//     chapters: [{id, part, title, items: [{k: 't', n, text, quote} | {k: 'q', id, text, opts, good, why}]}],
+//     test: [{ch, th, text, opts, why}] — opts[0] верный, номер вопроса — место в списке,
+//     splash: [{src, v: [строки], art: [[вид, поворот, путь]]}] }
 
-  // ---------- хранилище: localStorage может быть недоступен (частный режим) — тогда просто не сохраняем ----------
-  // Старые сохранения должны читаться всегда: ключи не переименовывать; поменялся вид данных — прочитать прежний
-  // и перевести в новый. Образцы прежних сохранений — в tools/saves.json, их проверяет tools/check.js.
-  const APP_KEY = 'app-' + location.pathname.replace(/[^a-z0-9]+/gi, '-'); // у каждого приложения на github.io свой ключ
-  const store = {
-    get(k, def) { try { const v = localStorage.getItem(APP_KEY + ':' + k); return v === null ? def : JSON.parse(v); } catch (e) { return def; } },
-    set(k, v) { try { localStorage.setItem(APP_KEY + ':' + k, JSON.stringify(v)); } catch (e) { /* нет хранилища */ } }
+// на github.io у всех приложений владельца один адрес: ключи берутся из адреса приложения, чужих не трогаем
+const APP_KEY = 'app-' + location.pathname.replace(/[^a-z0-9]+/gi, '-');
+let saveFail = false;
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(APP_KEY + ':' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(APP_KEY + ':' + k, JSON.stringify(v)); return true; } catch (e) { saveFail = true; return false; } },
+  del(k) { try { localStorage.removeItem(APP_KEY + ':' + k); } catch (e) { /* нет хранилища */ } }
+};
+// ключи прежних приложений — только читаем
+const foreign = (k) => { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } };
+
+const VERSION = (document.querySelector('meta[name="app-version"]') || {}).content || '—';
+const $ = (s, r) => (r || document).querySelector(s);
+const app = $('#app');
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const rich = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; };
+const still = () => !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const isObj = (x) => !!x && typeof x === 'object' && !Array.isArray(x);
+const isInt = (x, lo, hi) => Number.isInteger(x) && x >= lo && x <= hi;
+const nowS = () => Math.floor(Date.now() / 1000);
+
+let toastTm = 0;
+function toast(text, ms) {
+  const el = $('#toast');
+  el.textContent = text;
+  el.classList.add('on');
+  clearTimeout(toastTm);
+  toastTm = setTimeout(() => el.classList.remove('on'), ms || 2400);
+}
+
+// ---------- заставка ----------
+// Сцены — books/<книга>/splash.txt; показываем сцены книги, которую открывали последней. Сцена случайная, но не та же, что в прошлый раз.
+// Касание работает с 5-й секунды, через 10 секунд заставка закрывается сама. После фонового обновления (appUpdated) её нет.
+// Проверки: ?scene=1… — нужная сцена, window.__NOSPLASH — без заставки.
+const splash = (() => {
+  const api = { shown: false, closed: true, scene: 0, ready: false, on: () => !api.closed, close() { /* не показана */ } };
+  const forced = +new URLSearchParams(location.search).get('scene') || 0;
+  let seen = false;
+  try { seen = sessionStorage.getItem(APP_KEY + ':splash') === '1'; } catch (e) { /* нет хранилища */ }
+  const last = BOOKS.find((b) => b.id === store.get('book', '')), book = last && last.splash.length ? last : BOOKS.find((b) => b.splash.length);
+  if (!book || window.__NOSPLASH || ((seen || window.appUpdated) && !forced)) return api;
+  try { sessionStorage.setItem(APP_KEY + ':splash', '1'); } catch (e) { /* нет хранилища */ }
+
+  const all = book.splash.length, was = store.get('splash', 0);
+  let n = forced >= 1 && forced <= all ? forced : 1 + Math.floor(Math.random() * all);
+  if (!forced && n === was && all > 1) n = (n % all) + 1;
+  store.set('splash', n);
+  const sc = book.splash[n - 1];
+
+  // стихи — по словам
+  const words = sc.v.join(' ').split(' ').length, step = Math.min(0.32, 3.2 / words);
+  let wi = 0;
+  const verse = sc.v.map((line) => '<span class="l">' + line.split(' ').map((w) => `<span class="w" style="--d:${(0.5 + step * wi++).toFixed(2)}s">${esc(w)}</span>`).join(' ') + '</span>').join('');
+  // рисунок — по линиям
+  const per = 3.6 / sc.art.length;
+  const art = sc.art.map(([kind, turn, d], i) => {
+    const css = `--d:${(0.3 + per * i).toFixed(2)}s;--t:${Math.max(0.5, Math.min(1.1, per * 2.2)).toFixed(2)}s`;
+    if (kind === 'dot') { const [x, y, r] = d.split(' '); return `<circle class="dot" cx="${x}" cy="${y}" r="${r}" style="${css}"/>`; }
+    return `<path class="${kind}"${kind === 'fl' ? '' : ' pathLength="1"'}${turn ? ` transform="${turn}"` : ''} d="${d}" style="${css}"/>`;
+  }).join('');
+  const el = document.createElement('div');
+  el.id = 'splash';
+  el.dataset.scene = n;
+  el.setAttribute('aria-label', 'Заставка');
+  el.innerHTML = `<div class="sp-page"><h1 class="sp-title">${esc(book.title)}</h1><p class="sp-sub">${esc(book.author)}</p>
+    <div class="sp-body"><div class="sp-text"><p class="sp-verse">${verse}</p><p class="sp-src" style="--d:${(0.9 + step * wi).toFixed(2)}s">— ${esc(sc.src)}</p></div>
+    <div class="sp-pic"><svg class="sp-art" viewBox="0 0 240 200" aria-hidden="true">${art}</svg></div></div></div><div class="sp-hint">Коснитесь, чтобы начать</div>`;
+  document.body.append(el);
+  app.inert = true;
+  // кадр — по рисунку, без пустого неба: рисунок крупнее
+  const svg = $('.sp-art', el);
+  try {
+    const b = svg.getBBox();
+    if (b.width > 0) svg.setAttribute('viewBox', [b.x - 8, b.y - 8, b.width + 16, b.height + 16].map((v) => v.toFixed(1)).join(' '));
+  } catch (e) { /* кадр по умолчанию */ }
+  // название — в одну строку, если помещается
+  const ttl = $('.sp-title', el);
+  const fit = () => {
+    ttl.classList.remove('wrap'); ttl.style.fontSize = '';
+    let fs = parseFloat(getComputedStyle(ttl).fontSize);
+    while (ttl.scrollWidth > ttl.clientWidth + 1 && fs > 20) { fs -= 1; ttl.style.fontSize = fs + 'px'; }
+    if (ttl.scrollWidth > ttl.clientWidth + 1) ttl.classList.add('wrap');
+  };
+  fit();
+  addEventListener('resize', fit);
+
+  Object.assign(api, { shown: true, closed: false, scene: n });
+  api.close = () => {
+    if (api.closed) return;
+    api.closed = true;
+    removeEventListener('resize', fit);
+    app.inert = false;
+    el.classList.add('out');
+    if (still()) el.remove(); else setTimeout(() => el.remove(), 420);
+  };
+  setTimeout(() => { api.ready = true; el.classList.add('ready'); el.setAttribute('role', 'button'); el.tabIndex = 0; }, 5000);
+  setTimeout(api.close, 10000);
+  el.addEventListener('click', (e) => { e.stopPropagation(); if (api.ready) api.close(); });
+  el.addEventListener('keydown', (e) => { if (api.ready && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); api.close(); } });
+  return api;
+})();
+
+// ===================== облако (общее для всех приложений владельца) =====================
+// Взято как есть из sandbox, коммит 2b79eb5, файл src/js/57-cloud.js. Изменено только то, что разрешено для всех:
+// предел записи own.max || CLOUD_MAX, и в текстах для человека «игра» → «приложение». Своё — src/progress.js.
+// ===================== Облако: прогресс по личному коду (общий файл — его можно взять в другую игру как есть) =====================
+// Своё у каждой игры — объект own (в Sandbox — 78a-cloud-own.js): что хранить и как объединять. Здесь — связь, очередь, состояния и окно.
+// Сервер: POST, тело — JSON строкой (text/plain).
+//   Прочитать: { code, app, device } → { ok, rev, data, part, parts }; большая запись — частями: ещё запросы с part: 1, 2…; у частей разный rev — читать заново.
+//   Записать:  { code, app, device, rev, data } → { ok, rev }; запись успела измениться — ошибка rev: прочитать, объединить, записать снова.
+//   data — упакованный текст (deflate и base64url), до CLOUD_MAX знаков.
+// Правило: в облако уходит не «то, что на устройстве», а объединение «запись + устройство» (own.join). Поэтому два устройства,
+// обрыв связи, повторный вход ничего не стирают и не удваивают: повтор даёт ту же запись, и писать её незачем.
+//
+// own = {
+//   app       — имя игры на сервере
+//   get(k), set(k, v), del(k) — хранилище игры; облако держит в нём ключи cloud (код и состояние) и dev (номер устройства)
+//   parse(s)  — текст записи → объект; 'new' — запись сделала более новая версия игры; null — не читается
+//   text(d)   — объект → текст; одинаковые записи — одинаковый текст
+//   join(d)   — новая запись: d (может быть null) плюс всё, что есть на устройстве
+//   take(d)   — добавить из записи на устройство: { any: что-то прибавилось, full: не хватило места }
+//   count(d), less(d, n) — сколько в записи того, чем можно пожертвовать, и запись, где этого только n (когда всё не помещается)
+//   busy()    — сейчас нельзя занимать процессор: идёт заезд
+//   empty()   — на устройстве прогресса нет
+//   fresh()   — на устройстве появилось новое из облака: перерисовать экран
+// }
+// В хранилище cloud: { code — код, was — подпись последнего кода, w — когда писали, d — есть несохранённое, e — ошибка, cut — сколько не поместилось }.
+const CLOUD_URL = 'https://trainer-sync.math-trainers.workers.dev/v1/sync';
+const CLOUD_MAX = 100000;       // знаков в записи
+const CLOUD_GAP = 60000;        // пока игра на экране, пишем не чаще
+const CLOUD_GAP_HIDE = 0;       // игру сворачивают — сразу
+const CLOUD_WAIT = 15000;       // сколько ждём ответа
+// тексты — одни на все приложения владельца; не помещается, не читается и прочее редкое — свои
+const CLOUD_TXT = {
+  ok: 'Сохранено в облаке', go: 'Сохраняю в облаке…', offline: 'Сохранится, когда будет интернет',
+  net: 'Нет связи с облаком. Прогресс сохранён на устройстве и отправится сам.', busy: 'Облако сейчас не отвечает. Прогресс сохранён на устройстве и отправится сам.',
+  code: 'Такого личного кода нет. Проверьте код.', off: 'Этот личный код отключён.',
+  app: 'Облако пока не знает это приложение. Прогресс остался на устройстве.', data: 'Облако не приняло запись. Прогресс остался на устройстве.',
+  size: 'Прогресс не помещается в облако. Он остался на устройстве — сохраните его в файл.', bad: 'Запись в облаке не читается. Прогресс остался на устройстве.',
+  new: 'В облаке прогресс из новой версии приложения. Обновите приложение.', full: 'На устройстве не хватило места для прогресса из облака.'
+};
+const CLOUD_IN = {   // при входе: код ещё не подключён, поэтому «отправится сам» здесь было бы неправдой
+  form: 'В личном коде 8 букв и цифр, например ABCD-2345. Букв O, I, L и цифр 0, 1 в нём не бывает.', code: CLOUD_TXT.code, off: CLOUD_TXT.off,
+  net: 'Нет связи с облаком. Попробуйте ещё раз, когда будет интернет.', often: 'Облако сейчас не отвечает. Попробуйте через минуту.', busy: 'Облако сейчас не отвечает. Попробуйте чуть позже.',
+  data: 'Облако сейчас не отвечает. Попробуйте чуть позже.', app: 'Облако пока не знает это приложение.', bad: 'Запись в облаке не читается.', new: 'В облаке прогресс из новой версии приложения. Сначала обновите приложение.',
+  full: 'Браузер не даёт сохранять данные на этом устройстве.', old: 'Этот браузер слишком старый для облака. Сохраняйте прогресс в файл.'
+};
+const CLOUD_ADD = 'Прогресс с этого устройства добавится к коду.';
+const cloudErr = (key) => Object.assign(new Error('cloud ' + key), { key });
+const cloudNap = (ms) => new Promise((r) => setTimeout(r, ms));
+// код: 8 букв и цифр без 0, O, 1, I, L; строчные, пробелы, тире и русские двойники букв — не ошибка. Не код — ''
+function cloudCode(s) {
+  const t = String(s).toUpperCase().replace(/[АВСЕНКМРТХУ]/g, (c) => 'ABCEHKMPTXY'['АВСЕНКМРТХУ'.indexOf(c)]).replace(/[\s\-‐-―−_.]/g, '');
+  return /^[A-HJKMNP-Z2-9]{8}$/.test(t) ? t.slice(0, 4) + '-' + t.slice(4) : '';
+}
+const cloudSig = (s) => { let h = 5381; for (let k = 0; k < s.length; k++) h = (h * 33 + s.charCodeAt(k)) % 4294967296; return h.toString(36); };
+const cloudCan = () => typeof CompressionStream === 'function' && typeof DecompressionStream === 'function' && typeof AbortController === 'function';
+async function cloudPack(text) {
+  const b = new Uint8Array(await new Response(new Blob([text]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+  let s = ''; for (let k = 0; k < b.length; k += 32768) s += String.fromCharCode.apply(null, b.subarray(k, k + 32768));
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+async function cloudUnpack(data) {
+  const s = atob(data.replace(/-/g, '+').replace(/_/g, '/')), b = new Uint8Array(s.length); for (let k = 0; k < s.length; k++) b[k] = s.charCodeAt(k);
+  const rd = new Blob([b]).stream().pipeThrough(new DecompressionStream('deflate')).getReader(), dec = new TextDecoder(); let out = '';
+  for (;;) { const x = await rd.read(); if (x.done) return out + dec.decode(); out += dec.decode(x.value, { stream: true }); if (out.length > 2e7) { rd.cancel(); throw new Error('too big'); } }
+}
+
+function cloudMake(own) {
+  // base — последняя известная запись: { code, rev, doc, text }; gen — номер входа: ответы, пришедшие после отключения или другого входа, не нужны
+  let base = null, gen = 0, run = null, more = null, tm = 0, back = 0, seen = 0, edits = 0, act = '';
+  const waits = new Set(), wake = () => { for (const f of [...waits]) f(); };
+  const st = () => own.get('cloud', null) || {}, on = () => !!st().code;
+  const put = (o) => { own.set('cloud', Object.assign(st(), o)); C.changed(); };
+  const device = () => {
+    let d = own.get('dev', null); if (typeof d === 'string' && /^[a-z0-9]{8,32}$/.test(d)) return d;
+    d = Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => (x % 36).toString(36)).join(''); own.set('dev', d); return d;
   };
 
-  const $ = (s) => document.querySelector(s);
-  let toastTm = 0;
-  function toast(text, ms) {
-    const el = $('#toast');
-    el.textContent = text;
-    el.classList.add('on');
-    clearTimeout(toastTm);
-    toastTm = setTimeout(() => el.classList.remove('on'), ms || 2400);
-  }
-
-  // ---------- тема: как в системе / светлая / тёмная ----------
-  function applyTheme(t) {
-    if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
-    else delete document.documentElement.dataset.theme;
-    document.querySelectorAll('[data-theme-set]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeSet === (t || 'auto'))));
-  }
-  applyTheme(store.get('theme', 'auto'));
-  document.querySelectorAll('[data-theme-set]').forEach((b) => b.addEventListener('click', () => {
-    store.set('theme', b.dataset.themeSet);
-    applyTheme(b.dataset.themeSet);
-  }));
-
-  // ---------- пример: счётчик ----------
-  let count = store.get('count', 0);
-  const showCount = () => { $('#count').textContent = count; store.set('count', count); };
-  $('#plus').addEventListener('click', () => { count++; showCount(); });
-  $('#minus').addEventListener('click', () => { count--; showCount(); });
-  $('#reset').addEventListener('click', () => { count = 0; showCount(); });
-  showCount();
-
-  // ---------- пример: заметка (сохраняется при каждом вводе) ----------
-  const note = $('#note');
-  note.value = store.get('note', '');
-  note.addEventListener('input', () => store.set('note', note.value));
-
-  // ---------- что приложение сообщает обновлению ----------
-  // Обе настройки — до блока «обновление в фоне» и после того, как первый экран нарисован.
-
-  // Обновляться сейчас нельзя? Вернуть true, пока идёт заставка или тест, открыто окно, играет звук, не сохранена форма…
-  // Курсор в поле ввода учитывается и без этого.
-  window.appBusy = window.appBusy || (() => false);
-
-  // Свой экран: save — что запомнить перед обновлением, restore — вернуть это в новой версии.
-  // Прокрутка страницы, адрес и всё из store сохраняются и без этого. Пример для приложения со вкладками:
-  //   window.appScreen = { save: () => ({ tab }), restore: (s) => { if (TABS.includes(s.tab)) showTab(s.tab); } };
-  window.appScreen = window.appScreen || { save: () => null, restore: () => {} };
-
-  // ---------- обновление в фоне ----------
-  // Новую версию скачивает sw.js, пока приложением пользуются: ничего не показываем и не перезагружаем под пальцами.
-  // Скачалась — включается, когда приложение свернули; не успела — когда в него вернулись и ещё не тронули;
-  // или сама, при следующем запуске. Экран и прокрутка возвращаются на место.
-  const BUILD = (document.querySelector('meta[name="app-build"]') || {}).content || '';
-  const UPD_ON = !!BUILD && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol);
-  const BASE = new URL('./', location.href).pathname; // адрес приложения: у каждого на github.io свои ключи
-  const sess = {
-    get(k) { try { return JSON.parse(sessionStorage.getItem('app:' + BASE + ':' + k) || 'null'); } catch (e) { return null; } },
-    set(k, v) { try { sessionStorage.setItem('app:' + BASE + ':' + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
-    del(k) { try { sessionStorage.removeItem('app:' + BASE + ':' + k); } catch (e) { /* нет хранилища */ } }
-  };
-  let updNew = '';    // метка скачанной версии, которая ждёт включения
-  let updReg = null;
-  // человеку показываем целое число, метка BUILD — только для обновления
-  $('#ver').textContent = (document.querySelector('meta[name="app-version"]') || {}).content || '—';
-
-  function isBusy() {
-    const a = document.activeElement;
-    if (a && (a.matches('input, textarea, select') || a.isContentEditable)) return true;
-    try { return !!window.appBusy(); } catch (e) { return true; } // не поняли, занято ли, — не мешаем
-  }
-
-  // какая версия лежит на устройстве — отвечает sw.js
-  function updAsk() {
-    const c = navigator.serviceWorker.controller;
-    if (!c) return;
-    const ch = new MessageChannel();
-    ch.port1.onmessage = (e) => {
-      updNew = typeof e.data === 'string' && e.data !== BUILD ? e.data : '';
-      if (document.visibilityState !== 'visible') updGo();
-    };
-    c.postMessage('build', [ch.port2]);
-  }
-
-  // Есть ли на сайте версия новее: браузер сверяет короткий sw.js, остальное скачивается, только если она есть.
-  // Ответ: true — есть, false — нет, null — проверить не вышло.
-  async function updCheck() {
-    if (!UPD_ON || navigator.onLine === false) return null;
+  async function ask(code, body) {
+    const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), CLOUD_WAIT), text = JSON.stringify(Object.assign({ code, app: own.app, device: device() }, body));
+    let r = null, j = null;
     try {
-      if (updReg) await updReg.update();
-      else { updReg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }); updAsk(); }
-      return !!(updNew || (updReg.active && (updReg.installing || updReg.waiting)));
-    } catch (e) { return null; }
+      // игру сворачивают — запрос должен дойти и без неё (keepalive; браузеры разрешают его до 64 КБ)
+      r = await fetch(CLOUD_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: text, cache: 'no-store', credentials: 'omit', keepalive: document.hidden && text.length < 60000, signal: ctl.signal });
+      j = await r.json();
+    } catch (e) { if (!r || ctl.signal.aborted) throw cloudErr('net'); } finally { clearTimeout(t); }
+    if (j && j.ok) return j;
+    const e = (j && j.error) || { 403: 'off', 404: 'code', 409: 'rev', 413: 'size', 429: 'often' }[r.status] || 'busy';
+    throw cloudErr(e === 'rev' || e === 'part' || e === 'often' || CLOUD_TXT[e] ? e : 'data');
   }
+  // вся запись целиком: { rev, data }
+  async function read(code) {
+    for (let k = 0; k < 4; k++) {
+      const a = await ask(code, {}), n = a.parts || 1; if (a.data === null || a.data === undefined) return { rev: a.rev || 0, data: null };
+      let data = a.data, ok = true;
+      for (let p = 1; p < n && ok; p++) {
+        let b = null; try { b = await ask(code, { part: p }); } catch (e) { if (e.key !== 'part') throw e; }
+        if (b && b.rev === a.rev && typeof b.data === 'string') data += b.data; else ok = false;   // запись поменялась, пока читали
+      }
+      if (ok) return { rev: a.rev, data };
+    }
+    throw cloudErr('busy');
+  }
+  async function open(r, code) {
+    if (r.data === null) return { code, rev: r.rev, doc: null, text: '' };
+    let d = null; try { d = own.parse(await cloudUnpack(r.data)); } catch (e) { /* не распаковалась */ }
+    if (!d || d === 'new') throw cloudErr(d || 'bad');
+    return { code, rev: r.rev, doc: d, text: own.text(d) };
+  }
+  // упаковать; не помещается — убрать часть того, чем можно пожертвовать (шагами по 25)
+  async function fit(doc, max) {
+    const all = await cloudPack(own.text(doc)); if (all.length <= max) return { doc, data: all, cut: 0 };
+    const n = own.count(doc); let lo = 0, hi = Math.ceil(n / 25), best = null;
+    while (lo < hi) { const m = (lo + hi) >> 1, d = own.less(doc, m * 25), s = await cloudPack(own.text(d)); if (s.length <= max) { best = { doc: d, data: s, cut: n - m * 25 }; lo = m + 1; } else hi = m; }
+    if (!best) throw cloudErr('size');
+    return best;
+  }
+  // идёт заезд — подождать; игру свернули — уже можно
+  const calm = () => new Promise((res) => {
+    const free = () => document.hidden || !own.busy(); if (free()) { res(); return; }
+    const look = () => { if (free()) { clearInterval(t); waits.delete(look); res(); } }, t = setInterval(look, 700); waits.add(look);
+  });
+  const left = () => { const x = (st().w || 0) + (document.hidden ? CLOUD_GAP_HIDE : CLOUD_GAP) - Date.now(); return x > 0 && x <= CLOUD_GAP ? x : 0; };   // часы перевели назад — не ждём
+  function later(ms) { clearTimeout(tm); tm = setTimeout(() => sync({}), ms); }
 
-  // адрес без служебной метки; остальные параметры (?class=7) остаются
-  const query = () => location.search.slice(1).split('&').filter((p) => p && !/^(app-v=|v=\d{4}-\d\d-\d\d(·|%C2%B7))/i.test(p));
+  async function pass(o, my) {
+    const code = st().code, live = () => my === gen; let fresh = o.read || !base || base.code !== code, max = own.max || CLOUD_MAX, tries = 0;
+    try {
+      for (;;) {
+        if (fresh) { const r = await read(code); if (!live()) return; seen = Date.now(); if (!base || base.code !== code || base.rev !== r.rev) { const b = await open(r, code); if (!live()) return; base = b; } fresh = false; }
+        await calm(); if (!live()) return;
+        const got = own.take(base.doc), was = edits, doc = own.join(base.doc); let n = { doc, data: '', cut: 0 }, text = own.text(doc);
+        if (got.any) { C.got = got; own.fresh(); }
+        if (text !== base.text) { n = await fit(doc, max); if (!live()) return; if (n.cut) text = own.text(n.doc); }
+        const done = () => { back = 0; put({ d: edits === was ? 0 : 1, e: got.full ? 'full' : '', cut: n.cut }); };
+        if (text === base.text) { done(); return; }
+        const ms = o.now ? 0 : left(); if (ms) { put({ d: 1, e: '' }); later(ms + 50); return; }
+        act = 'go'; put({ d: 1 });   // сохранено — только когда сервер ответил: закроют игру раньше — отправит при следующем запуске
+        try { const r = await ask(code, { rev: base.rev, data: n.data }); if (!live()) return; base = { code, rev: r.rev, doc: n.doc, text }; act = ''; put({ w: Date.now() }); done(); return; } catch (e) {
+          if (!live()) return; act = '';
+          if (++tries > 5) throw e.key === 'rev' ? cloudErr('busy') : e;
+          if (e.key === 'rev') { fresh = true; await cloudNap(150 + Math.random() * 600 * tries); if (!live()) return; } else if (e.key === 'size' && max > 20000) max = Math.floor(max * 0.7); else throw e;
+        }
+      }
+    } catch (e) {
+      if (!live()) return; act = '';
+      const k = CLOUD_TXT[e.key] || e.key === 'often' ? e.key : 'busy';
+      put({ e: k });
+      if (k === 'often') later(60000); else if (k === 'net' || k === 'busy') { back = Math.min(600000, Math.max(60000, back * 2)); later(back); }   // остальное само не пройдёт: пробуем при возвращении в игру
+    }
+  }
+  // o.read — сначала прочитать запись заново, o.now — запуск игры: что не ушло в прошлый раз, отправить не дожидаясь минуты. Одновременно идёт один проход; просьбы за это время — ещё один после него
+  function sync(o) {
+    if (!on() || !cloudCan()) return Promise.resolve();
+    if (run) { more = { read: !!(o.read || (more && more.read)) }; return run; }
+    clearTimeout(tm);
+    const my = gen, p = pass(o, my).then(() => { if (run !== p) return; run = null; act = ''; const m = more; more = null; C.changed(); if (m && my === gen) sync(m); });
+    run = p; return p;
+  }
+  function reset() { gen++; base = null; run = null; more = null; back = 0; act = ''; clearTimeout(tm); wake(); }
 
-  function updGo() {
-    if (!updNew || isBusy()) return false;
-    const was = sess.get('upd');
-    if (was && was.to === updNew && Date.now() - was.at < 600000) return false; // только что пробовали, а версия прежняя: по кругу не ходим
-    let screen;
-    try { screen = window.appScreen.save(); } catch (e) { return false; } // экран не запомнить — включится при следующем запуске
-    if (!sess.set('back', { screen, y: Math.round(window.scrollY), at: Date.now() }) || !sess.set('upd', { to: updNew, at: Date.now() })) return false;
-    location.replace(location.pathname + '?' + query().concat('app-v=' + encodeURIComponent(updNew)).join('&') + location.hash);
+  const C = {
+    on, sync, empty: own.empty, got: null, changed: () => { /* окно закрыто */ },
+    get code() { return st().code || ''; },
+    get cut() { return st().cut || 0; },
+    // ключ в CLOUD_TXT и вид: ok, wait (сделается само) или bad (нужно внимание); слишком часто (often) — молча ждём минуту
+    get state() { const s = st(), e = s.e; if (e && !['net', 'often', 'busy'].includes(e)) return [e, 'bad']; if (act) return [act, 'wait']; if (!s.d) return ['ok', 'ok']; return [e === 'busy' ? e : e === 'net' ? (navigator.onLine === false ? 'offline' : 'net') : 'go', 'wait']; },
+    // что-то на устройстве поменялось (сама запись уйдёт при сворачивании или по save)
+    touch() { edits++; const s = st(); if (s.code && !s.d) put({ d: 1 }); },
+    again() { put({ d: 1, e: '' }); sync({ read: 1 }); },
+    save() { if (on() && !run) { const ms = left(); if (ms) later(ms + 50); else later(1500); } else if (on()) sync({}); },
+    // войти: '' — готово, 'other' — на устройстве прогресс другого кода (спросить и повторить с sure), иначе — ключ в CLOUD_IN
+    async login(text, sure) {
+      const code = cloudCode(text); if (!code) return 'form'; if (!cloudCan()) return 'old';
+      reset(); const my = gen, s = st(); let b;
+      const stay = (r) => { if (on()) later(1000); return r; };   // не вошли — прежний код, если был, остаётся
+      try { b = await open(await read(code), code); } catch (e) { return my !== gen ? null : stay(CLOUD_IN[e.key] ? e.key : 'busy'); }
+      if (my !== gen) return null;
+      if (!sure && s.was && s.was !== cloudSig(code) && !own.empty()) return stay('other');
+      own.set('cloud', { code, was: cloudSig(code), d: 1 }); if (!on()) return 'full';
+      base = b; C.got = null; seen = Date.now(); await sync({}); return '';
+    },
+    // отключить: прогресс остаётся и на устройстве, и в облаке
+    out() { reset(); own.set('cloud', { was: st().was }); C.changed(); },
+    start() {
+      if (on()) sync({ read: 1, now: 1 });
+      const hide = () => { wake(); const s = st(); if (s.code && s.d) sync({}); }, show = () => { if (on() && Date.now() - seen > 5000) sync({ read: 1 }); };
+      document.addEventListener('visibilitychange', () => { if (document.hidden) hide(); else show(); });
+      window.addEventListener('pageshow', (e) => { if (e.persisted) show(); });
+      window.addEventListener('online', () => { const s = st(); if (s.code && (s.d || s.e)) sync({ read: 1 }); });
+    }
+  };
+  return C;
+}
+
+// ---------- окно: вход по коду, состояние, «Показать код», «Ввести другой код», «Отключить код» ----------
+// el — пустой блок; o.done(вошли) — вошли или отключили (перерисовать всё окно), o.ico — значок облака. Классы — .cl-… в style.css
+function cloudBox(el, C, o) {
+  let sure = '', view = '';   // view: '' — состояние, 'code' — показан код, 'form' — ввод другого кода, 'out' — «Отключить?»
+  const say = (t, bad) => { const m = el.querySelector('.cl-msg'); if (m) { m.textContent = t; m.classList.toggle('bad', !!bad); } };
+  const link = (k, t) => `<button type="button" data-cl="${k}">${t}</button>`;
+  function form() {
+    el.innerHTML = `<h4>Личный код</h4><p class="muted">С ним прогресс сохраняется и виден на всех ваших устройствах.</p>
+      <form class="cl-f"><input type="text" class="cl-in" placeholder="ABCD-2345" aria-label="Личный код" maxlength="14" autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go"><button type="submit" class="btn">Войти</button></form>
+      <p class="cl-msg" role="status"></p>${C.on() ? `<div class="cl-s">${link('back', 'Назад')}</div>` : ''}`;
+    const f = el.querySelector('form'), i = el.querySelector('input'), b = f.querySelector('button'), hint = () => say(C.empty() ? '' : CLOUD_ADD);
+    hint();
+    i.addEventListener('input', () => { sure = ''; b.textContent = 'Войти'; f.classList.remove('ask'); hint(); });
+    f.addEventListener('submit', async (e) => {
+      e.preventDefault(); if (b.disabled) return;
+      const v = i.value; b.disabled = i.readOnly = true; say('Проверяю…');
+      const r = await C.login(v, sure && sure === cloudCode(v)); if (r === null) return;
+      if (r === '') { if (o.done) o.done(true); return; }
+      b.disabled = i.readOnly = false;
+      if (r === 'other') { sure = cloudCode(v); b.textContent = 'Войти и объединить'; f.classList.add('ask'); say('На этом устройстве прогресс с другого личного кода. Если войти, он добавится к этому коду.', true); } else say(CLOUD_IN[r], true);
+    });
+  }
+  function draw() {
+    if (!C.on() || view === 'form') { form(); return; }
+    const [k, tone] = C.state, cut = k === 'ok' && C.cut;
+    el.innerHTML = `<h4>Личный код</h4><p class="cl-st ${tone}" role="status">${o.ico || ''}<span>${CLOUD_TXT[k]}${cut ? `<small>Не поместилось: ${cut}. Это осталось на этом устройстве.</small>` : ''}</span></p>${
+      view === 'out' ? `<p>Подключиться снова можно тем же кодом: <b class="cl-c">${C.code}</b>. Запишите его, если он нигде не сохранён.</p><div class="cl-b"><button type="button" class="btn ghost sm danger" data-cl="yes">Отключить</button><button type="button" class="btn ghost sm" data-cl="back">Не отключать</button></div>`
+        : `${view === 'code' ? `<p class="cl-c big">${C.code}</p><p class="muted">Введите этот код на другом устройстве — там появится тот же прогресс.</p>` : ''}
+      <div class="cl-s">${tone === 'bad' ? link('again', 'Повторить') : ''}${view === 'code' ? '' : link('code', 'Показать код')}${link('form', 'Ввести другой код')}${link('out', 'Отключить код')}</div>`}`;
+  }
+  el.onclick = (e) => {
+    const b = e.target.closest('[data-cl]'), a = b && b.dataset.cl; if (!a) return;
+    if (a === 'again') C.again(); else if (a === 'yes') { C.out(); if (o.done) o.done(false); } else { view = a === 'back' ? '' : a; draw(); if (a === 'form') el.querySelector('input').focus(); }
+  };
+  C.changed = () => { if (!el.isConnected) C.changed = () => { /* окно закрыто */ }; else if (C.on() && !el.querySelector('form')) draw(); };
+  draw(); if (C.on() && C.state[1] === 'wait') C.save();   // окно открыли, а новое ещё не ушло — отправить, как только можно
+}
+
+// ===================== Прогресс книги и облако =====================
+// На устройстве у каждой книги (ключи b:<книга>:…):
+//   read — чтение: { rev: {глава: сколько пунктов открыто}, ans: {вопрос: вариант}, t: {глава или вопрос: когда, секунды}, z: когда начали заново, zk: для какого кода z сверено }
+//   chq  — вопросы после глав: то же, только ans: {номер вопроса теста с нуля: вариант}
+//   quiz — общий тест: { id: время начала, list, i, ord, ans, at: секунды от начала, done }
+//   pos  — где читали; took — что уже взято из прежних приложений; ask — выбор «какой тест продолжить»
+// В облаке две записи книги, те же, что у прежних приложений:
+//   чтение (nkz): { v: 1, z, r: {глава: [открыто, t]}, a: {вопрос: [вариант, t]} }
+//   тест (nkt):   { v: 1, q: общий тест, g: { z, a } } — g (вопросы после глав) прежний тест не знает, но хранит: он рядом с q, не внутри
+// Вид записей не менять, пока живы прежние приложения.
+const CL_MAX = 4000; // предел записи на сервере, знаков
+
+// ---------- журнал: открытое и ответы со временем ----------
+const isTime = (t) => (Number.isFinite(t) && t >= 0 ? Math.floor(t) : 0);
+const sorted = (x) => (Array.isArray(x) ? x.map(sorted) : isObj(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, sorted(x[k])])) : x);
+const logNew = () => ({ rev: {}, ans: {}, t: {} });
+function logNorm(x) {
+  const S = Object.assign(logNew(), isObj(x) ? x : {});
+  for (const k of ['rev', 'ans', 't']) if (!isObj(S[k])) S[k] = {};
+  return S;
+}
+// время правки — позже последнего сброса и прежней правки, даже если часы устройства отстают
+const logStamp = (S, k) => Math.max(nowS(), (S.z || 0) + 1, isTime(S.t[k]) + 1);
+const logEmpty = (S) => !Object.keys(S.rev).length && !Object.keys(S.ans).length;
+// с кодом сброс помечается временем и стирает прежнее на всех устройствах; без кода — только здесь, и после входа прогресс вернётся
+const logReset = (S, on) => (on ? Object.assign(logNew(), { z: Math.max(nowS(), (S.z || 0) + 1, ...Object.values(S.t).map(isTime)), zk: S.zk }) : logNew());
+function logParse(d) {
+  const pick = (o, lo) => Object.fromEntries(Object.entries(isObj(o) ? o : {}).filter(([, x]) => Array.isArray(x) && Number.isInteger(x[0]) && x[0] >= lo).map(([k, x]) => [k, [x[0], isTime(x[1])]]));
+  return Object.assign({}, d, { r: pick(d.r, 1), a: pick(d.a, 0), z: isTime(d.z) });
+}
+// запись + всё, что есть на устройстве: открытое — большее, ответы — последние; старше сброса — не считается
+function logJoin(was, S) {
+  const d = was ? JSON.parse(JSON.stringify(was)) : { z: 0, r: {}, a: {} };
+  const z = Math.max(d.z || 0, S.z || 0), live = (t) => z === 0 || t > z;
+  d.z = z;
+  for (const m of [d.r, d.a]) for (const k of Object.keys(m)) if (!live(m[k][1])) delete m[k];
+  for (const k in S.rev) {
+    const n = S.rev[k], t = isTime(S.t[k]), q = d.r[k];
+    if (Number.isInteger(n) && n >= 1 && live(t)) d.r[k] = q ? [Math.max(q[0], n), Math.max(q[1], t)] : [n, t];
+  }
+  for (const k in S.ans) {
+    const o = S.ans[k], t = isTime(S.t[k]), q = d.a[k];
+    if (Number.isInteger(o) && live(t) && (!q || t > q[1] || (t === q[1] && o > q[0]))) d.a[k] = [o, t];
+  }
+  return d;
+}
+// добавить на устройство то, чего здесь нет. know: { ch: Set глав, q: {вопрос: сколько вариантов} }. Возвращает [видимое изменилось, что-то изменилось]
+function logTake(d, S, know, sig) {
+  if (!d) d = { z: 0, r: {}, a: {} };
+  let any = false, ch = false;
+  const z = d.z || 0;
+  if (S.zk !== sig) {
+    // первая встреча с этим кодом: прогресс устройства добавляется к коду, даже если код когда-то сбрасывали
+    if (z > 0) { const t = Math.max(nowS(), z + 1); for (const k of Object.keys(S.rev).concat(Object.keys(S.ans))) if (isTime(S.t[k]) <= z) S.t[k] = t; }
+    S.z = z; S.zk = sig; ch = true;
+  } else if (z > (S.z || 0)) {
+    for (const m of [S.rev, S.ans]) for (const k of Object.keys(m)) if (isTime(S.t[k]) <= z) { delete m[k]; delete S.t[k]; any = true; }
+    S.z = z; ch = true;
+  }
+  const old = (t) => S.z > 0 && t <= S.z;
+  for (const k in d.r) {
+    const [n, t] = d.r[k];
+    if (!know.ch.has(k) || old(t)) continue;
+    if (!(S.rev[k] >= n)) { S.rev[k] = n; any = true; }
+    if (isTime(S.t[k]) < t) { S.t[k] = t; ch = true; }
+  }
+  for (const k in d.a) {
+    const [o, t] = d.a[k], lo = S.ans[k], lt = isTime(S.t[k]);
+    if (!(k in know.q) || o >= know.q[k] || old(t)) continue;
+    if (lo === undefined || (lo !== o && (t > lt || (t === lt && o > lo)))) { S.ans[k] = o; S.t[k] = t; any = true; }
+  }
+  return [any, any || ch];
+}
+
+// ---------- личный код: один на все записи ----------
+// У каждой записи своё облако (cloudMake); CLOUD собирает их для окна «Личный код»: вход, состояние и отключение — разом.
+const CLOUDS = []; // { c: облако, get, set }
+function addCloud(name, own) {
+  const get = (k, d) => store.get('c:' + name + ':' + k, d), set = (k, v) => store.set('c:' + name + ':' + k, v);
+  const c = cloudMake(Object.assign({ app: name, max: CL_MAX, get, set, del: (k) => store.del('c:' + name + ':' + k), count: () => 0, less: (d) => d, busy: () => Date.now() < handTill || Date.now() < moveTill, fresh: () => refresh() }, own));
+  c.changed = () => CLOUD.changed();
+  c.sig = () => { const x = get('cloud', null); return x && x.code ? cloudSig(x.code) : ''; };
+  CLOUDS.push({ c, get, set });
+  return c;
+}
+// палец на экране или страница ещё едет — экран не трогаем, из облака заберём чуть позже
+let handTill = 0, moveTill = 0;
+document.addEventListener('pointerdown', () => { handTill = Infinity; }, true);
+for (const k of ['pointerup', 'pointercancel']) document.addEventListener(k, () => { handTill = Date.now() + 300; }, true);
+window.addEventListener('scroll', () => { moveTill = Date.now() + 400; }, { passive: true });
+
+const CLOUD = {
+  changed() { /* окно закрыто */ },
+  on: () => CLOUDS.some((x) => x.c.on()),
+  empty: () => CLOUDS.every((x) => x.c.empty()),
+  cut: 0,
+  get code() { const x = CLOUDS.find((y) => y.c.on()); return x ? x.c.code : ''; },
+  get state() {
+    const all = CLOUDS.filter((x) => x.c.on()).map((x) => x.c.state);
+    return all.find((s) => s[1] === 'bad') || all.find((s) => s[0] === 'pick') || all.find((s) => s[1] !== 'ok') || ['ok', 'ok'];
+  },
+  save() { for (const { c } of CLOUDS) if (c.on() && c.state[1] === 'wait') c.save(); },
+  again() { for (const { c } of CLOUDS) if (c.on() && c.state[1] === 'bad') c.again(); },
+  out() { for (const { c } of CLOUDS) c.out(); },
+  // Код проверяет первая запись; остальные подключаются следом. Не прочиталась какая-то сразу (связь пропала) —
+  // код уже верный, поэтому она подключена тоже и заберёт своё сама.
+  async login(text, sure) {
+    const code = cloudCode(text);
+    if (!code) return 'form';
+    if (!cloudCan()) return 'old';
+    if (!CLOUDS.length) return 'app';
+    if (!sure && CLOUDS.some((x) => { const s = x.get('cloud', null) || {}; return s.was && s.was !== cloudSig(code) && !x.c.empty(); })) return 'other';
+    const [first, ...rest] = CLOUDS, r = await first.c.login(text, true);
+    if (r !== '') return r;
+    await Promise.all(rest.map(async (x) => { const e = await x.c.login(text, true); if (e) this.join(x, code); }));
+    return '';
+  },
+  join(x, code) { x.set('cloud', { code, was: cloudSig(code), d: 1 }); x.c.sync({ read: 1 }); },
+  start() {
+    const code = this.code;
+    if (code) for (const x of CLOUDS) if (!x.c.on()) x.set('cloud', { code, was: cloudSig(code), d: 1 }); // появилась новая книга — код для неё тот же
+    for (const { c } of CLOUDS) c.start();
+  }
+};
+Object.assign(CLOUD_TXT, {
+  size: 'Прогресс не помещается в облако. Он остался на устройстве.',
+  new: 'В облаке прогресс из новой версии приложения. Сверните приложение и откройте снова — оно обновится.',
+  pick: 'Выберите, какой тест продолжить'
+});
+CLOUD_IN.new = 'В облаке прогресс из новой версии приложения. Сначала обновите приложение: сверните его и откройте снова.';
+CLOUD_IN.old = 'Этот браузер слишком старый для облака. Прогресс остаётся на устройстве.';
+
+// ---------- чтение ----------
+function makeReader(b) {
+  const K = 'b:' + b.id + ':read';
+  let S = logNorm(store.get(K, null)), cloud = null;
+  const keep = () => store.set(K, S);
+  const save = () => { keep(); if (cloud) { cloud.touch(); cloud.save(); } };
+  const CH = b.chapters, idx = Object.fromEntries(CH.map((c, i) => [c.id, i]));
+  const know = { ch: new Set(CH.map((c) => c.id)), q: {} };
+  for (const c of CH) for (const x of c.items) if (x.k === 'q') know.q[x.id] = x.opts.length;
+
+  const rev = (c) => Math.max(0, Math.min(S.rev[c.id] || 0, c.items.length));
+  // прочитана: открыта до конца, и на последний вопрос ответили
+  const done = (c) => { const z = c.items[c.items.length - 1]; return rev(c) >= c.items.length && (z.k !== 'q' || S.ans[z.id] !== undefined); };
+  const R = {
+    S: () => S, CH, idx, rev, done,
+    share: (c) => (done(c) ? 1 : Math.max(0, rev(c) - 1) / c.items.length),
+    // вопрос, без ответа на который дальше не пускает
+    pending: (c) => (done(c) ? null : c.items.slice(0, rev(c)).find((x) => x.k === 'q' && S.ans[x.id] === undefined) || null),
+    count: () => CH.filter(done).length,
+    started: () => !logEmpty(S),
+    // открыть следующий кусок: до ближайшего вопроса или до конца главы
+    more(c) {
+      let n = rev(c);
+      while (n < c.items.length && c.items[n].k !== 'q') n++;
+      n = Math.min(n + 1, c.items.length);
+      if (n <= rev(c)) return;
+      S.rev[c.id] = n; S.t[c.id] = logStamp(S, c.id); save();
+    },
+    answer(id, o) { if (S.ans[id] !== undefined) return; S.ans[id] = o; S.t[id] = logStamp(S, id); save(); },
+    reset() { S = logReset(S, !!cloud && cloud.on()); save(); },
+    // прочитанное в прежнем приложении на этом же устройстве. had — что уже взяли раньше: берём только новое, сброшенное не возвращаем
+    old(had) {
+      const o = foreign(b.oldRead);
+      if (!isObj(o)) return had;
+      const x = logNorm(o), first = !had;
+      // самые старые записи не знали, открывали ли главу из одного пункта: такие считались прочитанными
+      if (o.v === undefined) for (const c of CH) if (c.items.length === 1 && x.rev[c.id] === undefined) x.rev[c.id] = 1;
+      had = had || logNew();
+      if (first && logEmpty(S)) S = Object.assign({}, x.z ? { z: isTime(x.z), zk: x.zk } : {}, logNew());
+      const time = (k) => Math.max(isTime(x.t[k]), S.z ? S.z + 1 : 0);
+      for (const k in x.rev) if (know.ch.has(k) && isInt(x.rev[k], 1, 9999) && x.rev[k] > (had.rev[k] || 0) && x.rev[k] > (S.rev[k] || 0)) { S.rev[k] = x.rev[k]; S.t[k] = Math.max(isTime(S.t[k]), time(k)); }
+      for (const k in x.ans) if (k in know.q && isInt(x.ans[k], 0, know.q[k] - 1) && had.ans[k] === undefined && S.ans[k] === undefined) { S.ans[k] = x.ans[k]; S.t[k] = time(k); }
+      keep();
+      return { rev: x.rev, ans: x.ans };
+    }
+  };
+  if (b.cloudRead) R.cloud = cloud = addCloud(b.cloudRead, {
+    parse(text) { const d = JSON.parse(text); return !isObj(d) || !(d.v >= 1) ? null : d.v > 1 ? 'new' : logParse(d); },
+    text: (d) => JSON.stringify(sorted(d)),
+    join: (d) => Object.assign({ v: 1 }, logJoin(d, S)),
+    take(d) { const [any, ch] = logTake(d, S, know, cloud.sig()), ok = !ch || keep(); return { any: any && ok, full: !ok }; },
+    empty: () => logEmpty(S)
+  });
+  return R;
+}
+
+// ---------- тест: общий и вопросы после глав ----------
+// Правила объединения общего теста — как в прежнем приложении: одно прохождение (id совпал) складывается, на один вопрос остаётся ответ,
+// данный раньше; разные прохождения — остаётся начатое позже, а при входе по коду спрашиваем, какое продолжить.
+function makeQuiz(b) {
+  const P = 'b:' + b.id + ':', Q = b.test, N = Q.length;
+  let st = store.get(P + 'quiz', null), G = logNorm(store.get(P + 'chq', null)), cloud = null, last = null; // last — тест из последней прочитанной записи
+  const know = { ch: new Set(), q: Object.fromEntries(Q.map((q, k) => [k, 4])) };
+  const byNum = (o) => Object.keys(isObj(o) ? o : {}).filter((k) => isInt(+k, 0, N - 1)).sort((x, y) => x - y);
+  // тест из записи или с устройства — в одном виде; не читается — null
+  function norm(q) {
+    if (!isObj(q) || !Array.isArray(q.list) || !q.list.length || !q.list.every((k) => isInt(k, 0, N - 1))) return null;
+    const ord = {}, ans = {}, at = {};
+    for (const k of byNum(q.ord)) { const o = q.ord[k]; if (Array.isArray(o) && o.length === 4 && [0, 1, 2, 3].every((x) => o.includes(x))) ord[k] = o.slice(); }
+    for (const k of byNum(q.ans)) if (isInt(q.ans[k], 0, 3)) ans[k] = q.ans[k];
+    for (const k of byNum(q.at)) if (ans[k] !== undefined && isInt(q.at[k], 0, 1e9)) at[k] = q.at[k];
+    return { id: isInt(q.id, 1, 1e15) ? q.id : 0, list: q.list.slice(), i: isInt(q.i, 0, q.list.length - 1) ? q.i : 0, ord, ans, at, done: !!q.done };
+  }
+  st = norm(st);
+  const count = (q) => (q ? q.list.filter((k) => q.ans[k] !== undefined).length : 0);
+  const same = (x, y) => JSON.stringify(x) === JSON.stringify(y);
+  const ask = () => store.get(P + 'ask', null);
+  const keep = () => store.set(P + 'quiz', st);
+  const save = () => { keep(); if (cloud) { cloud.touch(); cloud.save(); } };
+  function merge(c, m) { // c — из облака, m — здешний
+    if (!c || !m) return c || m;
+    if (c.id !== m.id) return m.id > c.id ? m : c;
+    const r = { id: c.id, list: c.list, i: 0, ord: {}, ans: {}, at: {}, done: c.done || m.done };
+    const t = (q, k) => (q.at[k] === undefined ? -1 : q.at[k]); // ответ без времени — самый ранний
+    for (const k of byNum(Object.assign({}, c.ans, m.ans, c.ord, m.ord))) {
+      const hc = c.ans[k] !== undefined, hm = m.ans[k] !== undefined;
+      const w = hc && hm ? (t(m, k) < t(c, k) ? m : c) : hc ? c : hm ? m : c.ord[k] ? c : m;
+      if (w.ans[k] !== undefined) r.ans[k] = w.ans[k];
+      if (w.at[k] !== undefined) r.at[k] = w.at[k];
+      if (w.ord[k]) r.ord[k] = w.ord[k].slice();
+    }
+    const free = r.list.findIndex((k) => r.ans[k] === undefined);
+    if (free < 0) r.done = true;
+    r.i = free < 0 ? r.list.length - 1 : free;
+    return norm(r);
+  }
+  function mine() {
+    const m = norm(st);
+    if (m && !m.id) { st.id = m.id = Date.now(); keep(); } // прохождение из старых версий — без номера
+    return m;
+  }
+  // вход по коду: что делать со здешним и облачным. true — ждём выбора человека
+  function first(c) {
+    const a = ask();
+    if (!a) return false;
+    if (a !== 'first') return true;
+    store.del(P + 'ask');
+    const m = mine(), nm = count(m), nc = count(c);
+    if (!m || !c || m.id === c.id) return false;
+    if (!nm) { st = c; keep(); return false; }
+    if (!nc) { st.id = Math.max(m.id, c.id + 1); keep(); return false; }
+    store.set(P + 'ask', { q: c });
+    setTimeout(refresh, 0);
+    return true;
+  }
+  function takeRun(d) {
+    const c = d && d.q;
+    const before = JSON.stringify(st);
+    if (first(c) || !c) return JSON.stringify(st) !== before;
+    last = c;
+    const m = mine(), q = merge(c, m);
+    if (same(q, m)) return JSON.stringify(st) !== before;
+    // открытый вопрос под руками не меняем: возьмём по «Дальше» или когда с него уйдут. Но если он уже отвечен на другом устройстве — сразу к следующему
+    if (UI.view === 'q' && UI.book === b.id && m) {
+      const k = st.list[st.i];
+      if (st.ans[k] !== undefined || q.id !== m.id || q.ans[k] === undefined) return false;
+    }
+    st = q; keep();
     return true;
   }
 
-  // открылись после обновления — возвращаем экран и прокрутку
-  (async () => {
-    const back = sess.get('back');
-    sess.del('back');
-    const q = query().join('&');
-    if (location.search.slice(1) !== q) { try { history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + location.hash); } catch (e) { /* не страшно */ } }
-    if (!window.appUpdated || !back || Date.now() - back.at > 86400000) return;
-    try {
-      const wait = back.screen == null ? null : window.appScreen.restore(back.screen);
-      if (wait && wait.then) await wait; // экран рисуется не сразу — прокрутим, когда будет готов
-    } catch (e) { /* не вышло — откроется первый экран */ }
-    window.scrollTo({ top: back.y || 0, behavior: 'instant' });
-  })();
-
-  if (UPD_ON) {
-    navigator.serviceWorker.addEventListener('controllerchange', updAsk);
-    updCheck();
-    // со значка приложение часто не открывается заново, а продолжается с прошлого раза — само за новой версией не сходит
-    document.addEventListener('visibilitychange', () => { if (!updGo() && document.visibilityState === 'visible') updCheck(); });
-    window.addEventListener('pageshow', (e) => { if (e.persisted && !updGo()) updCheck(); });
-    window.addEventListener('online', updCheck);
-    setInterval(() => { if (document.visibilityState === 'visible') updCheck(); }, 600000);
+  const Z = {
+    Q, N, count,
+    get st() { return st; },
+    get cur() { return st.list[st.i]; },
+    wrong: () => (st ? st.list.filter((k) => st.ans[k] !== undefined && st.ans[k] !== 0) : []),
+    going: () => !!st && !st.done && count(st) > 0,
+    fin: () => !!st && st.done,
+    // номер нового прохождения больше прежнего, даже если часы устройства отстают
+    start(list) { st = { id: Math.max(Date.now(), ((st && st.id) || 0) + 1, ((last && last.id) || 0) + 1), list, i: 0, ord: {}, ans: {}, at: {}, done: false }; save(); },
+    order(k) { if (!st.ord[k]) { st.ord[k] = shuffle([0, 1, 2, 3]); keep(); } return st.ord[k]; },
+    answer(o) {
+      const k = Z.cur;
+      if (st.ans[k] !== undefined) return;
+      st.ans[k] = o;
+      if (st.id) (st.at = st.at || {})[k] = Math.max(0, Math.round((Date.now() - st.id) / 1000));
+      save();
+    },
+    // «Дальше»: сначала то, что уже пришло из облака (без ожидания сети), — отвеченное на другом устройстве снова не решать
+    next() {
+      const m = cloud && cloud.on() && last && !ask() ? mine() : null;
+      if (m && last.id > m.id) { st = last; keep(); return 'new'; } // там начали заново: продолжать прежнее незачем, ответы пропали бы
+      if (m && last.id === m.id) {
+        const q = merge(last, m), free = q.list.findIndex((k) => q.ans[k] === undefined);
+        if (free !== m.i + 1 || q.done) { st = q; save(); return ''; }
+      }
+      const free = st.list.findIndex((k, i) => i > st.i && st.ans[k] === undefined), left = st.list.findIndex((k) => st.ans[k] === undefined);
+      if (free >= 0) st.i = free; else if (left >= 0) st.i = left; else st.done = true;
+      save();
+      return '';
+    },
+    // ---------- вопросы после глав ----------
+    ofCh: Object.fromEntries(b.chapters.map((c) => [c.id, Q.map((q, k) => k).filter((k) => Q[k].ch === c.id)])),
+    chAns: (k) => G.ans[k],
+    chAnswer(k, o) { G.ans[k] = o; G.t[k] = logStamp(G, k); store.set(P + 'chq', G); if (cloud) { cloud.touch(); cloud.save(); } },
+    chReset() { G = logReset(G, !!cloud && cloud.on()); store.set(P + 'chq', G); if (cloud) { cloud.touch(); cloud.save(); } },
+    // ---------- «какой тест продолжить» ----------
+    choice() { const a = ask(); return isObj(a) && a.q && st ? { here: norm(st), there: a.q } : null; },
+    pick(there) {
+      const a = ask();
+      if (!isObj(a) || !a.q) return;
+      if (there) st = norm(a.q); else st.id = Math.max(Date.now(), (a.q.id || 0) + 1); // здешний — новее облачного
+      keep(); store.del(P + 'ask');
+      if (cloud) { cloud.touch(); cloud.sync({ read: 1 }); }
+    },
+    // тест из прежнего приложения на этом же устройстве
+    old(had) {
+      const x = norm(foreign(b.oldTest));
+      if (!x) return had;
+      if (!count(st)) { if (!had || (had.id || 0) < x.id || had.n < count(x)) st = x; } else if (x.id && x.id === st.id) st = merge(x, norm(st));
+      keep();
+      return { id: x.id, n: count(x) };
+    }
+  };
+  if (b.cloudTest) {
+    Z.cloud = cloud = addCloud(b.cloudTest, {
+      parse(text) {
+        const d = JSON.parse(text);
+        if (!isObj(d) || !(d.v >= 1)) return null;
+        if (d.v > 1) return 'new';
+        return Object.assign({}, d, { v: 1, q: norm(d.q) }, isObj(d.g) ? { g: sorted(logParse(d.g)) } : {}); // незнакомое остаётся как есть
+      },
+      text: (d) => JSON.stringify(d),
+      join(was) {
+        const d = Object.assign({ v: 1, q: null }, was), g = logJoin(d.g, G);
+        if (g.z || Object.keys(g.a).length) d.g = sorted(g);
+        if (!ask()) d.q = merge(d.q, mine());
+        return d;
+      },
+      take(d) {
+        const [any, ch] = logTake(d && d.g, G, know, cloud.sig()), ok = !ch || store.set(P + 'chq', G);
+        return { any: takeRun(d) || (any && ok), full: !ok || saveFail };
+      },
+      empty: () => !count(norm(st)) && logEmpty(G)
+    });
+    // пока ждём выбора — так и сказать в карточке кода
+    const state = Object.getOwnPropertyDescriptor(cloud, 'state').get;
+    Object.defineProperty(cloud, 'state', { get() { return Z.choice() && cloud.on() ? ['pick', 'wait'] : state.call(cloud); } });
+    // каждый вход по коду: сначала сравнить здешнее и облачное
+    const login = cloud.login, out = cloud.out;
+    cloud.login = async (text, sure) => {
+      if (!ask()) store.set(P + 'ask', 'first');
+      return login(text, sure); // не прочиталось сразу — сравним, когда прочитается; не вошли совсем — уберёт CLOUD.login
+    };
+    cloud.out = () => { store.del(P + 'ask'); out(); };
   }
+  return Z;
+}
 
-  $('#checkupd').addEventListener('click', async () => {
+const BOOK = {};
+for (const b of BOOKS) {
+  const x = BOOK[b.id] = { b, read: makeReader(b), quiz: makeQuiz(b) };
+  // прогресс прежних приложений: они живут на том же адресе github.io, и в том же браузере их записи видны
+  const K = 'b:' + b.id + ':took', took = store.get(K, {}), now = {};
+  if (b.oldRead) now.read = x.read.old(took.read);
+  if (b.oldTest) now.test = x.quiz.old(took.test);
+  if ((now.read || now.test) && JSON.stringify(now) !== JSON.stringify(took)) store.set(K, now);
+}
+
+// ===================== Экраны =====================
+// home — полка; book — книга (tab: read или test); read — глава; peek — глава целиком «перечитать» (прогресс не меняет);
+// cq — вопросы после главы; q — вопрос общего теста; end — его итог.
+const ICON = {
+  back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
+  list: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16M4 12h16M4 17.5h11"/></svg>',
+  cloud: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18.5h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 9.6 4.5 4.5 0 0 0 7 18.5z"/></svg>',
+  aa: '<span class="aa" aria-hidden="true">А<small>а</small></span>'
+};
+// cq: { ch, list, i, ord, ans } — проход по вопросам главы; peek: { ch, th, from: экран, куда вернуться }
+const UI = { view: 'home', book: null, tab: 'read', ch: null, cq: null, peek: null, sheet: null, fresh: 0 };
+const VIEWS = { home: viewHome, book: viewBook, read: viewRead, peek: viewPeek, cq: viewCq, q: viewQ, end: viewEnd };
+const cur = () => BOOK[UI.book];
+const chOf = (x, id) => x.read.CH[x.read.idx[id]];
+const btn = (a, text, cls, data) => `<button type="button" class="btn ${cls || 'wide'}" data-a="${a}"${data || ''}>${text}</button>`;
+const of = (n, m) => `${n}&nbsp;из&nbsp;${m}`;
+
+// экран, который можно показать: в сохранении прежней версии может быть то, чего уже нет
+function fits(s) {
+  const x = BOOK[s.book], has = (id) => x.read.idx[id] !== undefined;
+  if (s.view === 'home') return true;
+  if (!x || !VIEWS[s.view]) return false;
+  if (s.view === 'read') return has(s.ch);
+  if (s.view === 'peek') return isObj(s.peek) && has(s.peek.ch) && isObj(s.peek.from) && s.peek.from.view !== 'peek' && fits(s.peek.from);
+  if (s.view === 'cq') return isObj(s.cq) && has(s.cq.ch) && Array.isArray(s.cq.list) && s.cq.list.length > 0 && s.cq.list.every((k) => isInt(k, 0, x.quiz.N - 1)) && isInt(s.cq.i, 0, s.cq.list.length) && isObj(s.cq.ord) && isObj(s.cq.ans);
+  if (s.view === 'q') return !!x.quiz.st && !x.quiz.st.done;
+  if (s.view === 'end') return x.quiz.fin();
+  return true;
+}
+const snap = () => ({ view: UI.view, book: UI.book, tab: UI.tab, ch: UI.ch, cq: UI.cq, peek: UI.peek });
+
+function draw() {
+  VIEWS[UI.view]();
+  UI.fresh = 0;
+  store.set('ui', snap());
+  if (UI.book) store.set('book', UI.book);
+}
+// перейти на экран; o — что поменять в UI
+function go(view, o) {
+  leave();
+  const was = UI.view, book = UI.book;
+  Object.assign(UI, o, { view });
+  if (!fits(UI)) UI.view = UI.book ? 'book' : 'home';
+  AT = null;
+  draw();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  // ушли с вопроса — можно взять то, что пришло из облака
+  if (was === 'q' && view !== 'q' && BOOK[book].quiz.cloud) BOOK[book].quiz.cloud.sync({});
+}
+// перерисовать тот же экран на том же месте
+function redraw() {
+  const y = window.scrollY, at = takePlace();
+  if (!fits(UI)) { UI.view = 'book'; draw(); window.scrollTo({ top: 0, behavior: 'instant' }); return; }
+  draw();
+  if (!(at && goPlace(at))) window.scrollTo({ top: y, behavior: 'instant' });
+}
+// из облака пришло новое
+function refresh() {
+  const a = document.activeElement;
+  if (a && a.matches('input')) return; // вводят код — экран перерисуется после входа
+  if (UI.view === 'cq') return;
+  if (UI.view === 'q' && cur().quiz.st && cur().quiz.st.done) { go('end'); return; }
+  redraw();
+}
+
+// ---------- полка ----------
+function viewHome() {
+  const cards = BOOKS.map((b) => {
+    const { read: R, quiz: Z } = BOOK[b.id], n = R.count(), all = R.CH.length;
+    const nt = R.CH.reduce((s, c) => s + c.items.filter((x) => x.k === 't').length, 0);
+    const share = R.CH.reduce((s, c) => s + R.share(c), 0) / all;
+    const line = [];
+    if (R.started()) line.push(n === all ? 'Прочитано целиком' : `Прочитано ${n}&nbsp;${plural(n, 'глава', 'главы', 'глав')} из&nbsp;${all}`);
+    if (Z.going()) line.push(`тест ${of(Z.count(Z.st), Z.st.list.length)}`);
+    else if (Z.fin()) line.push(`тест: верно ${of(Z.st.list.length - Z.wrong().length, Z.st.list.length)}`);
+    return `<article class="card book" data-book="${b.id}"><div class="spine"></div><div class="book-in">
+      <span class="kicker">${esc(b.author)}</span><h2>${esc(b.title)}</h2>
+      <p class="muted sm">${nt}&nbsp;${plural(nt, 'тезис', 'тезиса', 'тезисов')}${Z.N ? ` · ${Z.N}&nbsp;${plural(Z.N, 'вопрос', 'вопроса', 'вопросов')}` : ''}</p>
+      ${line.length ? `<div class="prog"><i style="width:${(share * 100).toFixed(1)}%"></i></div><p class="ver-s">${line.join(' · ')}</p>` : ''}
+      <div class="stack">${btn('cont', !R.started() ? 'Начать читать' : n === all ? 'Перечитать' : 'Продолжить чтение', 'wide', ` data-book="${b.id}"`)}
+      ${btn('book', Z.N ? 'Главы и тест' : 'Главы', 'wide sec', ` data-book="${b.id}"`)}</div></div></article>`;
+  }).join('');
+  app.innerHTML = `<div class="wrap"><header class="hero"><div class="hero-top"><span class="kicker">Полка</span>
+      <button type="button" class="ic" data-a="settings" aria-label="Настройки">${ICON.aa}</button></div>
+      <h1>Литература</h1><p class="sub">Книги в&nbsp;тезисах и&nbsp;тесты к&nbsp;ним.</p></header>
+    ${BOOKS.map((b) => choiceHtml(BOOK[b.id])).join('')}
+    <section class="shelf">${cards}</section>
+    ${CLOUDS.length ? '<section class="card cl" id="cl"></section>' : ''}
+    <p class="foot">Версия ${esc(VERSION)} · <button type="button" class="btn ghost" data-a="checkupd">проверить обновление</button></p></div>`;
+  if (CLOUDS.length) cloudBox($('#cl'), CLOUD, { ico: ICON.cloud, done: () => redraw() });
+}
+// после входа по коду: на устройстве и в облаке — разные прохождения теста
+function choiceHtml(x) {
+  const c = x.quiz.choice();
+  if (!c) return '';
+  const say = (q) => `${q.done ? 'закончен' : 'отвечено'}: ${of(x.quiz.count(q), q.list.length)}`;
+  return `<section class="card ask"><h2>Какой тест продолжить?</h2>
+    <p class="muted">${BOOKS.length > 1 ? esc(x.b.title) + '. ' : ''}На&nbsp;этом устройстве и&nbsp;в&nbsp;облаке&nbsp;— разные ответы. Тот, что не&nbsp;выберете, пропадёт.</p>
+    <div class="stack">${btn('pick', 'На этом устройстве — ' + say(c.here), 'wide sec', ` data-book="${x.b.id}" data-there=""`)}
+    ${btn('pick', 'Из облака — ' + say(c.there), 'wide sec', ` data-book="${x.b.id}" data-there="1"`)}</div></section>`;
+}
+
+function bar(title, sub, share, list) {
+  return `<header class="bar"><div class="bar-in">
+    <button type="button" class="ic" data-a="back" aria-label="Назад">${ICON.back}</button>
+    <div class="bar-t"><b>${esc(title)}</b><span>${sub}</span></div>
+    ${list ? `<button type="button" class="ic" data-a="book" aria-label="Главы">${ICON.list}</button>` : ''}
+    <button type="button" class="ic" data-a="settings" aria-label="Настройки">${ICON.aa}</button>
+  </div><div class="bar-p"><i style="width:${(share * 100).toFixed(1)}%"></i></div></header>`;
+}
+
+// ---------- книга: главы и тест ----------
+function contCh(R) { // где продолжать: последняя открытая, если не дочитана, иначе первая непрочитанная
+  const p = store.get('b:' + UI.book + ':pos', null), c = p && R.CH[R.idx[p.ch]];
+  return c && !R.done(c) ? c : R.CH.find((x) => !R.done(x)) || R.CH[0];
+}
+function viewBook() {
+  const x = cur(), { b, read: R, quiz: Z } = x, share = R.CH.reduce((s, c) => s + R.share(c), 0) / R.CH.length;
+  if (!Z.N) UI.tab = 'read';
+  const tabs = Z.N ? `<div class="seg tabs" role="group" aria-label="Раздел">${[['read', 'Читать'], ['test', 'Тест']].map(([k, t]) => `<button type="button" data-a="tab" data-tab="${k}" aria-pressed="${UI.tab === k}">${t}</button>`).join('')}</div>` : '';
+  app.innerHTML = `${bar(b.title, esc(b.author), share)}<div class="wrap">${tabs}${choiceHtml(x)}${UI.tab === 'test' ? testHtml(x) : chaptersHtml(x)}</div>`;
+}
+function chaptersHtml({ b, read: R, quiz: Z }) {
+  const c0 = contCh(R), all = R.count() === R.CH.length;
+  const rows = b.parts.map((p, i) => {
+    const list = R.CH.filter((c) => c.part === i);
+    return `<h3 class="part">${esc(p.title)}</h3>${p.sub ? `<p class="part-s">${esc(p.sub)}</p>` : ''}<section class="card list">${list.map((c) => {
+      const t = c.items.filter((y) => y.k === 't'), from = t[0].n, to = t[t.length - 1].n, qs = Z.ofCh[c.id], a = qs.filter((k) => Z.chAns(k) !== undefined);
+      const q = !qs.length ? '' : a.length ? ` · верно ${of(a.filter((k) => Z.chAns(k) === 0).length, qs.length)}` : ` · ${qs.length}&nbsp;${plural(qs.length, 'вопрос', 'вопроса', 'вопросов')}`;
+      const d = R.done(c), pr = Math.round(R.share(c) * 100);
+      return `<button type="button" class="row" data-a="ch" data-ch="${c.id}"><span><b>${esc(c.title)}</b><small>${from === to ? `тезис ${from}` : `тезисы ${from}–${to}`}${q}</small></span><em class="${d ? 'ok' : ''}">${d ? '<span aria-label="прочитана">✓</span>' : pr ? pr + '%' : ''}</em></button>`;
+    }).join('')}</section>`;
+  }).join('');
+  return `${btn('cont', !R.started() ? 'Начать читать' : all ? 'Перечитать с начала' : `<span>Продолжить<span class="next-k">${esc(c0.title)}</span></span>`)}
+    ${rows}
+    ${b.about.length ? `<section class="card about"><h2>О книге</h2>${b.about.map((t) => `<p>${esc(t)}</p>`).join('')}</section>` : ''}
+    ${R.started() ? `<p class="foot">${btn('reset', 'Начать чтение заново', 'ghost')}</p>` : ''}`;
+}
+function testHtml({ quiz: Z }) {
+  const going = Z.going(), fin = Z.fin(), st = Z.st;
+  return `<section class="card"><h2 class="h">Общий тест</h2>
+    <p>${Z.N}&nbsp;${plural(Z.N, 'вопрос', 'вопроса', 'вопросов')} по&nbsp;всей книге, по&nbsp;порядку глав.</p>
+    <p class="muted">Нажмите на&nbsp;ответ&nbsp;— сразу увидите, верно&nbsp;ли, и&nbsp;короткое пояснение. В&nbsp;конце&nbsp;— итог и&nbsp;ваши ошибки. Вопросы после глав сюда не&nbsp;засчитываются.</p>
+    ${going ? `<div class="prog"><i style="width:${(Z.count(st) / st.list.length) * 100}%"></i></div><p class="ver-s">Отвечено ${of(Z.count(st), st.list.length)}</p>` : ''}
+    <div class="stack">
+      ${going ? btn('test-go', `Продолжить · вопрос ${st.i + 1} из ${st.list.length}`) : ''}
+      ${fin ? btn('test-res', `Итог: верно ${st.list.length - Z.wrong().length} из ${st.list.length}`) : ''}
+      ${btn('test-all', going || fin ? 'Начать заново' : 'Начать', going || fin ? 'wide sec' : 'wide')}
+    </div></section>`;
+}
+
+// ---------- чтение ----------
+const thHtml = (x, cls) => `<div class="th${cls || ''}" id="t${x.n}"><span class="n">${x.n}</span>${rich(x.text)}${x.quote ? `<blockquote>${esc(x.quote)}</blockquote>` : ''}</div>`;
+// кнопки вариантов: order — в каком порядке показать, good — верный, a — выбранный
+const optsHtml = (opts, order, good, a) => `<div class="opts">${order.map((o) => {
+  const cls = a === undefined ? '' : o === good ? ' good' : o === a ? ' bad' : ' dim';
+  return `<button type="button" class="opt${cls}" data-o="${o}"${a !== undefined ? ' disabled' : ''}>${esc(opts[o])}</button>`;
+}).join('')}</div>`;
+const whyHtml = (good, why) => `<p class="verdict ${good ? 'good' : 'bad'}">${good ? 'Верно' : 'Неверно'}</p><p class="why">${esc(why)}</p>`;
+
+function selfHtml(R, x) { // «Проверь себя» — вопрос по ходу чтения
+  const a = R.S().ans[x.id];
+  return `<section class="q" id="q-${x.id}" data-self="${x.id}"><div class="q-k">Проверь себя</div><p class="q-t">${esc(x.text)}</p>
+    ${optsHtml(x.opts, x.opts.map((_, i) => i), x.good, a)}${a !== undefined ? whyHtml(a === x.good, x.why) : ''}</section>`;
+}
+function viewRead() {
+  const { read: R } = cur(), c = chOf(cur(), UI.ch);
+  if (!R.rev(c)) R.more(c); // первый кусок главы открыт сразу
+  const n = R.rev(c), items = c.items.slice(0, n), lastT = items.filter((x) => x.k === 't').pop();
+  const total = R.CH[R.CH.length - 1].items.filter((x) => x.k === 't').pop().n;
+  const tail = R.pending(c) ? '' : n < c.items.length ? `<div class="more">${btn('more', 'Дальше')}</div>` : chEndHtml(c);
+  app.innerHTML = `${bar(c.title, `${R.done(c) ? 'прочитана · ' : ''}тезис ${lastT.n} из ${total}`, R.share(c), true)}<div class="wrap">
+    <div class="ch-head"><span class="ch-k">${esc(cur().b.parts[c.part].title)}</span><h1>${esc(c.title)}</h1></div>
+    <div class="feed">${items.map((x, i) => (x.k === 't' ? thHtml(x, UI.fresh && i >= UI.fresh ? ' new' : '') : selfHtml(R, x))).join('')}</div>${tail}</div>`;
+}
+function nextChHtml(c, main) {
+  const { b, read: R } = cur(), nx = R.CH[R.idx[c.id] + 1];
+  if (!nx) return `<p class="fin">Конец книги</p>${cur().quiz.N ? btn('tab', 'К общему тесту', main ? 'wide' : 'wide sec', ' data-tab="test"') : btn('book', 'К списку глав', main ? 'wide' : 'wide sec')}`;
+  return btn('ch', `<span><span class="next-k">Следующая глава</span>${nx.part !== c.part && b.parts[nx.part].title !== nx.title ? esc(b.parts[nx.part].title) + '. ' : ''}${esc(nx.title)}</span>`, main ? 'wide' : 'wide sec', ` data-ch="${nx.id}"`);
+}
+function chEndHtml(c) {
+  const Z = cur().quiz, qs = Z.ofCh[c.id], left = qs.filter((k) => Z.chAns(k) === undefined), bad = qs.filter((k) => Z.chAns(k)), n = qs.length;
+  let card = '';
+  if (n && left.length === n) card = `<p class="muted">${n}&nbsp;${plural(n, 'вопрос', 'вопроса', 'вопросов')} из&nbsp;теста&nbsp;— только по&nbsp;этой главе.</p>${btn('cq', 'Ответить на вопросы', 'wide', ' data-list="left"')}`;
+  else if (left.length) card = `<p class="muted">Отвечено ${of(n - left.length, n)}.</p>${btn('cq', 'Продолжить вопросы', 'wide', ' data-list="left"')}`;
+  else if (n) card = `<p class="muted">Верно ${of(n - bad.length, n)}.</p><div class="stack">${bad.length ? btn('cq', `Повторить ошибки (${bad.length})`, 'wide', ' data-list="bad"') : ''}${btn('cq', 'Ответить ещё раз', 'wide sec', ' data-list="all"')}</div>`;
+  return `<div class="chend" id="chend">${card ? `<section class="card"><div class="q-k">Вопросы по главе</div><h2 class="h">Глава прочитана</h2>${card}</section>` : ''}${nextChHtml(c, !left.length)}</div>`;
+}
+
+// ---------- перечитать главу из ошибки ----------
+function viewPeek() {
+  const c = chOf(cur(), UI.peek.ch), th = UI.peek.th;
+  app.innerHTML = `${bar(c.title, 'перечитать', 1)}<div class="wrap">
+    <div class="ch-head"><span class="ch-k">${esc(cur().b.parts[c.part].title)}</span><h1>${esc(c.title)}</h1></div>
+    <div class="feed">${c.items.filter((x) => x.k === 't').map((x) => thHtml(x, x.n === th ? ' mark' : '')).join('')}</div>${btn('back', UI.peek.from.view === 'q' ? 'Вернуться к вопросу' : 'Вернуться')}</div>`;
+}
+const peekBtn = (k, bare) => { const x = cur(), q = x.quiz.Q[k]; return `<button type="button" class="btn ghost link" data-a="peek" data-k="${k}">${bare ? '' : 'Перечитать: '}${esc(chOf(x, q.ch).title)}&nbsp;→</button>`; };
+
+// ---------- вопросы после главы ----------
+function viewCq() {
+  const { quiz: Z } = cur(), C = UI.cq, c = chOf(cur(), C.ch), n = C.list.length;
+  if (C.i >= n) { viewCqEnd(c); return; }
+  const k = C.list[C.i], q = Z.Q[k], a = C.ans[k];
+  if (!C.ord[k]) C.ord[k] = shuffle([0, 1, 2, 3]);
+  app.innerHTML = `${bar(c.title, `вопрос ${C.i + 1} из ${n}`, (C.i + (a !== undefined ? 1 : 0)) / n)}<div class="wrap"><section class="q one">
+    <div class="q-k">Вопросы по главе</div><p class="q-t">${esc(q.text)}</p>${optsHtml(q.opts, C.ord[k], 0, a)}
+    ${a !== undefined ? whyHtml(a === 0, q.why) + (a ? peekBtn(k) : '') : ''}</section>
+    ${a !== undefined ? btn('cq-next', C.i === n - 1 ? 'Итог' : 'Дальше') : ''}</div>`;
+}
+function errsHtml(list) {
+  const Z = cur().quiz;
+  return list.map((k) => `<div class="err"><b>${esc(Z.Q[k].text)}</b><span class="ok">${esc(Z.Q[k].opts[0])}</span>${peekBtn(k, true)}</div>`).join('');
+}
+function viewCqEnd(c) {
+  const list = UI.cq.list, bad = list.filter((k) => UI.cq.ans[k]);
+  app.innerHTML = `${bar(c.title, 'вопросы по главе', 1)}<div class="wrap"><section class="card res">
+    <div class="score">${of(list.length - bad.length, list.length)}</div><p class="sub2">${bad.length ? 'Ошибки&nbsp;— ниже.' : 'Без ошибок!'}</p>
+    ${bad.length ? `<div class="stack">${btn('cq', `Повторить ошибки (${bad.length})`, 'wide', ' data-list="bad"')}</div>` : ''}${errsHtml(bad)}</section>
+    ${nextChHtml(c, !bad.length)}</div>`;
+}
+
+// ---------- общий тест ----------
+function viewQ() {
+  const { quiz: Z } = cur(), st = Z.st, k = Z.cur, q = Z.Q[k], a = st.ans[k], n = st.list.length;
+  const last = st.list.every((x) => st.ans[x] !== undefined);
+  app.innerHTML = `${bar('Тест', `вопрос ${st.i + 1} из ${n}`, Z.count(st) / n)}<div class="wrap"><section class="q one">
+    <div class="q-k">${esc(chOf(cur(), q.ch).title)}</div><p class="q-t">${esc(q.text)}</p>${optsHtml(q.opts, Z.order(k), 0, a)}
+    ${a !== undefined ? whyHtml(a === 0, q.why) + (a ? peekBtn(k) : '') : ''}</section>
+    ${a !== undefined ? btn('test-next', last ? 'Итог' : 'Дальше') : ''}</div>`;
+}
+function viewEnd() {
+  const { quiz: Z } = cur(), w = Z.wrong(), n = Z.st.list.length, by = {};
+  for (const k of w) by[Z.Q[k].ch] = (by[Z.Q[k].ch] || 0) + 1;
+  const top = Object.keys(by).filter((id) => by[id] > 1).sort((p, q) => by[q] - by[p]).slice(0, 2).map((id) => '«' + esc(chOf(cur(), id).title.replace(/^Глава\s[^.]+\.\s*/, '')) + '»');
+  app.innerHTML = `${bar('Тест', 'итог', 1)}<div class="wrap"><section class="card res">
+    <div class="score">${of(n - w.length, n)}</div>
+    <p class="sub2">${!w.length ? 'Без ошибок!' : top.length ? `Больше всего ошибок&nbsp;— ${top.join(' и&nbsp;')}.` : 'Ошибки&nbsp;— ниже.'}</p>
+    <div class="stack">${w.length ? btn('test-err', `Повторить ошибки (${w.length})`) : ''}
+      ${btn('test-all', `Пройти все ${Z.N} заново`, w.length ? 'wide sec' : 'wide')}</div>
+    ${errsHtml(w)}</section></div>`;
+}
+
+// ===================== Окна =====================
+function sheetHtml(kind) {
+  const grip = '<div class="sh-grip"></div>';
+  if (kind === 'settings') {
+    const size = store.get('size', 1), theme = store.get('theme', 'auto');
+    return `${grip}<h2>Настройки</h2><h3>Размер текста</h3>
+      <div class="seg" role="group" aria-label="Размер текста">${[0, 1, 2].map((n) => `<button type="button" class="s${n}" data-fs="${n}" aria-pressed="${size === n}" aria-label="${['Мельче', 'Обычный', 'Крупнее'][n]}">А</button>`).join('')}</div>
+      <p class="sample">На столбовой дороженьке сошлись семь мужиков.</p><h3>Тема</h3>
+      <div class="seg" role="group" aria-label="Тема">${[['auto', 'Как в системе'], ['light', 'Светлая'], ['dark', 'Тёмная']].map(([k, t]) => `<button type="button" data-theme-set="${k}" aria-pressed="${theme === k}">${t}</button>`).join('')}</div>
+      <div class="stack">${btn('close', 'Готово')}</div>`;
+  }
+  const everywhere = CLOUD.on() ? ' <b>на&nbsp;всех устройствах с&nbsp;вашим личным кодом, в&nbsp;том числе в&nbsp;прежних приложениях</b>' : '';
+  if (kind === 'reset') return `${grip}<h2>Начать чтение заново?</h2><p>Прочитанное и&nbsp;ответы на&nbsp;вопросы после глав сотрутся${everywhere}. Общий тест останется как есть.</p>
+    <div class="stack">${btn('reset-yes', 'Начать заново', 'wide danger')}${btn('close', 'Отмена', 'wide sec')}</div>`;
+  const Z = cur().quiz; // test-all, test-err
+  return `${grip}<h2>${kind === 'test-err' ? 'Повторить ошибки?' : 'Начать тест заново?'}</h2>
+    <p>${kind === 'test-err' ? 'Начнётся новый тест только из&nbsp;ошибок. ' : ''}Нынешние ответы (${of(Z.count(Z.st), Z.st.list.length)}) сотрутся${everywhere}.</p>
+    <div class="stack">${btn(kind + '-yes', kind === 'test-err' ? 'Повторить ошибки' : 'Начать заново', kind === 'test-err' ? 'wide' : 'wide danger')}${btn('close', 'Отмена', 'wide sec')}</div>`;
+}
+let sheetBy = null; // какой кнопкой открыли окно: после закрытия фокус вернётся на неё
+function openSheet(kind) {
+  const sh = $('#sheet'), root = document.documentElement, a = document.activeElement;
+  sheetBy = a && a.dataset ? a.dataset.a || null : null;
+  const gap = window.innerWidth - root.clientWidth; // на компьютере исчезнет полоса прокрутки — чтобы страница не дёрнулась
+  root.classList.add('lock');
+  for (const k of ['touchmove', 'wheel']) document.addEventListener(k, holdPage, { passive: false });
+  if (gap > 0) document.body.style.paddingRight = gap + 'px';
+  UI.sheet = kind;
+  sh.innerHTML = sheetHtml(kind);
+  sh.setAttribute('aria-label', $('h2', sh).textContent);
+  $('#veil').hidden = false;
+  sh.hidden = false;
+  app.inert = true;
+  sh.scrollTop = 0;
+  sh.focus({ preventScroll: true });
+}
+function closeSheet() {
+  UI.sheet = null;
+  $('#veil').hidden = true;
+  $('#sheet').hidden = true;
+  $('#sheet').innerHTML = '';
+  app.inert = false;
+  document.documentElement.classList.remove('lock');
+  for (const k of ['touchmove', 'wheel']) document.removeEventListener(k, holdPage);
+  document.body.style.paddingRight = '';
+  const b = sheetBy && $(`button[data-a="${sheetBy}"]`, app);
+  if (b) b.focus({ preventScroll: true });
+}
+function sheetTab(e) { // Tab ходит по кругу внутри окна
+  const all = [...document.querySelectorAll('#sheet button')], a = document.activeElement, first = all[0], last = all[all.length - 1];
+  if (!$('#sheet').contains(a) || (e.shiftKey ? a === first || a === $('#sheet') : a === last)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+}
+function holdPage(e) { // iPhone тянет страницу под окном, даже когда ей запрещено прокручиваться
+  const sh = $('#sheet');
+  if (!sh.contains(e.target) || sh.scrollHeight <= sh.clientHeight) e.preventDefault();
+}
+function applyTheme(t) { if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }
+function applySize(n) { if (n === 0 || n === 2) document.documentElement.dataset.size = String(n); else delete document.documentElement.dataset.size; }
+
+// ===================== Место чтения =====================
+// Абзац (вопрос, конец главы) вверху экрана и какая его доля уже прочитана: поворот, размер текста и новая версия его не сбивают.
+// AT = { id, d: отступ от верхней строки, f: доля выше экрана, h: высота, w: ширина окна, y: прокрутка }
+let AT = null, posTm = 0, holdTill = 0;
+const barBottom = () => ($('.bar') ? $('.bar').getBoundingClientRect().bottom : 0);
+function takePlace() {
+  if (UI.view !== 'read' && UI.view !== 'peek') return null;
+  if (AT && (AT.w !== window.innerWidth || Math.abs(AT.y - window.scrollY) < 2)) return AT;
+  const top = barBottom(), el = [...document.querySelectorAll('.th, .feed .q, .chend')].find((x) => x.getBoundingClientRect().bottom > top);
+  if (!el) return null;
+  const r = el.getBoundingClientRect(), d = r.top - top;
+  AT = { id: el.id, d, f: d < 0 ? -d / r.height : 0, h: r.height, w: window.innerWidth, y: window.scrollY };
+  return AT;
+}
+function goPlace(a) {
+  const el = a && document.getElementById(a.id);
+  if (!el) return false;
+  const top = barBottom(), r = el.getBoundingClientRect(), same = !a.f || Math.abs(r.height - a.h) < 1;
+  const d = same ? a.d : -Math.min(a.f * r.height, r.height - 30);
+  window.scrollTo({ top: window.scrollY + r.top - top - d, behavior: 'instant' });
+  AT = Object.assign({}, a, { w: window.innerWidth, y: window.scrollY });
+  return true;
+}
+function savePos() { if (UI.view === 'read') store.set('b:' + UI.book + ':pos', { ch: UI.ch, at: takePlace() }); }
+function leave() { clearTimeout(posTm); savePos(); }
+function posLater() {
+  clearTimeout(posTm);
+  posTm = setTimeout(() => {
+    if (Date.now() < holdTill) { posLater(); return; }
+    if (AT && AT.w !== window.innerWidth) return; // повернули — место вернёт обработчик resize
+    savePos();
+  }, 250);
+}
+// вёрстка изменилась: вернуться к абзацу; ещё раз через 0,3 с — iPhone после поворота сам двигает страницу
+function keepPlace() {
+  const a = AT;
+  if (!a || (UI.view !== 'read' && UI.view !== 'peek')) return;
+  goPlace(a);
+  holdTill = Date.now() + 400;
+  setTimeout(() => { if (holdTill && AT && AT.id === a.id) goPlace(a); }, 300);
+}
+window.addEventListener('scroll', posLater, { passive: true });
+window.addEventListener('resize', () => { if (AT && AT.w !== window.innerWidth) keepPlace(); });
+for (const k of ['touchstart', 'wheel', 'keydown']) window.addEventListener(k, () => { holdTill = 0; }, { passive: true });
+
+// ===================== Действия =====================
+// После ответа на экране — вердикт с пояснением и, если помещается, кнопка перехода
+function showAnswer(q) {
+  const v = $('.verdict', q), next = $('[data-a="more"], [data-a="cq-next"], [data-a="test-next"]');
+  if (!v) return;
+  const safe = parseFloat(getComputedStyle(app).getPropertyValue('--safe-b')) || 0;
+  const low = (next || q).getBoundingClientRect().bottom + 24 + safe;
+  const dy = Math.min(Math.max(0, low - window.innerHeight), v.getBoundingClientRect().top - barBottom() - 12);
+  if (dy > 0) window.scrollBy({ top: dy, behavior: still() ? 'auto' : 'smooth' });
+}
+function answer(o, box, byKey) {
+  const { read: R, quiz: Z } = cur(), self = box.dataset.self;
+  if (UI.view === 'read') R.answer(self, o);
+  else if (UI.view === 'cq') {
+    const k = UI.cq.list[UI.cq.i];
+    if (UI.cq.ans[k] !== undefined) return;
+    UI.cq.ans[k] = o;
+    Z.chAnswer(k, o);
+  } else if (UI.view === 'q') Z.answer(o);
+  const y = window.scrollY;
+  AT = null;
+  draw();
+  window.scrollTo({ top: y, behavior: 'instant' });
+  const q = self ? document.getElementById('q-' + self) : $('.q');
+  if (byKey) { const n = $('[data-a="more"], [data-a="cq-next"], [data-a="test-next"], .chend button'); if (n) n.focus({ preventScroll: true }); }
+  showAnswer(q);
+  posLater();
+}
+function openCh(id, back) { // back — вернуться туда, где читали эту главу
+  const p = store.get('b:' + UI.book + ':pos', null);
+  go('read', { ch: id });
+  if (back && p && p.ch === id && p.at) goPlace(p.at);
+  savePos();
+}
+function startCq(list) { // вопросы главы: без ответа, с ошибкой или все
+  const Z = cur().quiz, id = UI.view === 'cq' ? UI.cq.ch : UI.ch, all = Z.ofCh[id];
+  const bad = UI.view === 'cq' ? UI.cq.list.filter((k) => UI.cq.ans[k]) : all.filter((k) => Z.chAns(k));
+  const l = list === 'left' ? all.filter((k) => Z.chAns(k) === undefined) : list === 'bad' ? bad : all;
+  if (l.length) go('cq', { ch: id, cq: { ch: id, list: l, i: 0, ord: {}, ans: {} } });
+}
+function back() {
+  const v = UI.view;
+  if (v === 'peek') { const f = UI.peek.from; go(f.view, Object.assign({}, f, { peek: null })); window.scrollTo({ top: f.y || 0, behavior: 'instant' }); }
+  else if (v === 'cq') { go('read', { ch: UI.cq.ch, cq: null }); const e = $('#chend'); if (e) e.scrollIntoView({ block: 'center', behavior: 'instant' }); savePos(); }
+  else if (v === 'read') go('book', { tab: 'read' });
+  else if (v === 'q' || v === 'end') go('book', { tab: 'test' });
+  else go('home');
+}
+
+const ACT = {
+  back,
+  home: () => go('home'),
+  book: (d) => go('book', { book: d.book || UI.book, tab: 'read' }),
+  tab: (d) => go('book', { tab: d.tab }),
+  cont(d) { if (d.book) UI.book = d.book; const R = cur().read; openCh(contCh(R).id, R.count() < R.CH.length); },
+  ch: (d) => openCh(d.ch, UI.view === 'book'),
+  more() {
+    const R = cur().read, c = chOf(cur(), UI.ch), n = R.rev(c);
+    if (R.pending(c)) return;
+    R.more(c);
+    UI.fresh = n;
+    AT = null;
+    draw();
+    const el = document.getElementById('t' + c.items[n].n);
+    if (el) el.scrollIntoView({ block: 'start', behavior: still() ? 'auto' : 'smooth' });
+    posLater();
+  },
+  cq: (d) => startCq(d.list),
+  'cq-next'() { go('cq', { cq: Object.assign({}, UI.cq, { i: UI.cq.i + 1 }) }); },
+  peek(d) {
+    const q = cur().quiz.Q[+d.k], from = Object.assign(snap(), { peek: null, y: Math.round(window.scrollY) });
+    go('peek', { peek: { ch: q.ch, th: q.th || 0, from } });
+    const el = $('.mark');
+    if (el) goPlace({ id: el.id, d: 70 });
+  },
+  pick(d) { BOOK[d.book].quiz.pick(!!d.there); redraw(); },
+  'test-go': () => go('q'),
+  'test-res': () => go('end'),
+  'test-next'() { const r = cur().quiz.next(); go(cur().quiz.st.done ? 'end' : 'q'); if (r === 'new') toast('Тест начали заново на другом устройстве', 4000); },
+  'test-all'() { const Z = cur().quiz; if (Z.st && Z.count(Z.st)) openSheet('test-all'); else ACT['test-all-yes'](); },
+  // «Повторить ошибки» — тоже новое прохождение; с кодом прежние ответы сотрутся и на других устройствах, поэтому спрашиваем
+  'test-err'() { if (CLOUD.on()) openSheet('test-err'); else ACT['test-err-yes'](); },
+  'test-all-yes'() { if (UI.sheet) closeSheet(); cur().quiz.start(cur().quiz.Q.map((_, k) => k)); go('q'); },
+  'test-err-yes'() { if (UI.sheet) closeSheet(); const w = cur().quiz.wrong(); if (w.length) { cur().quiz.start(w); go('q'); } },
+  reset: () => openSheet('reset'),
+  'reset-yes'() { closeSheet(); cur().read.reset(); cur().quiz.chReset(); store.del('b:' + UI.book + ':pos'); go('book', { tab: 'read' }); toast('Чтение — с самого начала'); },
+  settings: () => openSheet('settings'),
+  close: closeSheet,
+  checkupd() {
     if (!UPD_ON) { toast('Проверка работает только на сайте'); return; }
-    const r = await updCheck();
-    toast(r === null ? 'Не получилось проверить. Есть ли интернет?' : r ? 'Есть новая версия — включится, когда свернёте приложение' : 'Это последняя версия', 3500);
-  });
+    toast('Проверяю…', 9000);
+    updCheck().then((r) => toast(r === null ? 'Не получилось проверить. Есть ли интернет?' : r ? 'Есть новая версия — включится, когда свернёте приложение' : 'Это последняя версия', 3500));
+  }
+};
 
-  // для проверок (tools/check.js)
-  window.__upd = { get build() { return BUILD; }, get on() { return UPD_ON; }, get found() { return updNew; }, check: updCheck, busy: isBusy };
+// Второе касание того же места сразу после смены экрана: под пальцем уже другая кнопка («Дальше» → вариант ответа). Такое пропускаем.
+const TAP = { t: -1e9, x: 0, y: 0 };
+const tapEcho = (e) => !window.__NOECHO && e.timeStamp - TAP.t < 350 && (e.detail === 0 || Math.hypot(e.clientX - TAP.x, e.clientY - TAP.y) < 48);
+const tapDone = (e) => { TAP.t = performance.now(); TAP.x = e.clientX; TAP.y = e.clientY; };
+document.addEventListener('click', (e) => {
+  if (tapEcho(e)) return;
+  const press = (sel, f) => document.querySelectorAll(sel).forEach((b) => b.setAttribute('aria-pressed', String(f(b))));
+  const o = e.target.closest('button[data-o]'), z = e.target.closest('button[data-fs]'), t = e.target.closest('button[data-theme-set]'), b = e.target.closest('button[data-a]');
+  if (o) { if (!o.disabled) { answer(+o.dataset.o, o.closest('.q'), e.detail === 0); tapDone(e); } } else if (z) {
+    const n = +z.dataset.fs;
+    store.set('size', n);
+    takePlace();
+    applySize(n);
+    keepPlace();
+    press('button[data-fs]', (x) => +x.dataset.fs === n);
+  } else if (t) {
+    store.set('theme', t.dataset.themeSet);
+    applyTheme(t.dataset.themeSet);
+    press('button[data-theme-set]', (x) => x === t);
+  } else if (b) { ACT[b.dataset.a](b.dataset); tapDone(e); }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && UI.sheet) closeSheet();
+  else if (e.key === 'Tab' && UI.sheet) sheetTab(e);
+  else if (e.repeat && e.key === 'Enter' && e.target.closest('button')) e.preventDefault();
+});
+$('#veil').addEventListener('click', (e) => { if (!tapEcho(e)) { closeSheet(); tapDone(e); } });
+
+// ===================== Запуск =====================
+// вернуть экран: из сохранения (запуск) или из прежней версии (обновление)
+function restore(s) {
+  if (!isObj(s) || !fits(s)) return false;
+  for (const k of ['view', 'book', 'tab', 'ch', 'cq', 'peek']) if (s[k] !== undefined) UI[k] = s[k];
+  if (UI.tab !== 'test') UI.tab = 'read';
+  AT = null;
+  draw();
+  return true;
+}
+(() => {
+  if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; // место возвращает приложение
+  applyTheme(store.get('theme', 'auto'));
+  applySize(store.get('size', 1));
+  if (!restore(store.get('ui', null))) { UI.view = 'home'; draw(); }
+  const p = UI.view === 'read' && store.get('b:' + UI.book + ':pos', null);
+  if (p && p.ch === UI.ch && p.at) goPlace(p.at);
+  if (saveFail) toast('Не получается сохранять прогресс: возможно, включён частный режим браузера', 6000);
 })();
+
+// Обновляться нельзя: идёт заставка, открыто окно или прогресс не сохраняется (он только в памяти и пропал бы)
+window.appBusy = () => splash.on() || !!UI.sheet || saveFail;
+window.appScreen = {
+  save() { savePos(); return Object.assign(snap(), { at: takePlace() }); },
+  // true — место уже на экране; иначе прокрутку вернёт блок обновления
+  restore: (s) => restore(s) && !!s.at && goPlace(s.at)
+};
+document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') savePos(); });
+CLOUD.start();
+
+// ---------- обновление в фоне ----------
+// Новую версию скачивает sw.js, пока приложением пользуются: ничего не показываем и не перезагружаем под пальцами.
+// Скачалась — включается, когда приложение свернули; не успела — когда в него вернулись и ещё не тронули;
+// или сама, при следующем запуске. Экран и прокрутка возвращаются на место.
+const BUILD = (document.querySelector('meta[name="app-build"]') || {}).content || '';
+const UPD_ON = !!BUILD && BUILD !== 'dev' && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol);
+const BASE = new URL('./', location.href).pathname; // адрес приложения: у каждого на github.io свои ключи
+const sess = {
+  get(k) { try { return JSON.parse(sessionStorage.getItem('app:' + BASE + ':' + k) || 'null'); } catch (e) { return null; } },
+  set(k, v) { try { sessionStorage.setItem('app:' + BASE + ':' + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+  del(k) { try { sessionStorage.removeItem('app:' + BASE + ':' + k); } catch (e) { /* нет хранилища */ } }
+};
+let updNew = '';    // метка скачанной версии, которая ждёт включения
+let updReg = null;
+
+function isBusy() {
+  const a = document.activeElement;
+  if (a && (a.matches('input, textarea, select') || a.isContentEditable)) return true;
+  try { return !!window.appBusy(); } catch (e) { return true; } // не поняли, занято ли, — не мешаем
+}
+
+// какая версия лежит на устройстве — отвечает sw.js
+function updAsk() {
+  const c = navigator.serviceWorker.controller;
+  if (!c) return;
+  const ch = new MessageChannel();
+  ch.port1.onmessage = (e) => {
+    updNew = typeof e.data === 'string' && e.data !== BUILD ? e.data : '';
+    if (document.visibilityState !== 'visible') updGo();
+  };
+  c.postMessage('build', [ch.port2]);
+}
+
+// Есть ли на сайте версия новее: браузер сверяет короткий sw.js, остальное скачивается, только если она есть.
+// Ответ: true — есть, false — нет, null — проверить не вышло.
+async function updCheck() {
+  if (!UPD_ON || navigator.onLine === false) return null;
+  try {
+    if (updReg) await updReg.update();
+    else { updReg = await navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }); updAsk(); }
+    return !!(updNew || (updReg.active && (updReg.installing || updReg.waiting)));
+  } catch (e) { return null; }
+}
+
+// адрес без служебной метки; остальные параметры (?class=7) остаются
+const query = () => location.search.slice(1).split('&').filter((p) => p && !/^(app-v=|v=\d{4}-\d\d-\d\d(·|%C2%B7))/i.test(p));
+
+function updGo() {
+  if (!updNew || isBusy()) return false;
+  const was = sess.get('upd');
+  if (was && was.to === updNew && Date.now() - was.at < 600000) return false; // только что пробовали, а версия прежняя: по кругу не ходим
+  let screen;
+  try { screen = window.appScreen.save(); } catch (e) { return false; } // экран не запомнить — включится при следующем запуске
+  if (!sess.set('back', { screen, y: Math.round(window.scrollY), at: Date.now() }) || !sess.set('upd', { to: updNew, at: Date.now() })) return false;
+  location.replace(location.pathname + '?' + query().concat('app-v=' + encodeURIComponent(updNew)).join('&') + location.hash);
+  return true;
+}
+
+// открылись после обновления — возвращаем экран и прокрутку
+(() => {
+  const back = sess.get('back');
+  sess.del('back');
+  const q = query().join('&');
+  if (location.search.slice(1) !== q) { try { history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + location.hash); } catch (e) { /* не страшно */ } }
+  if (!window.appUpdated || !back || Date.now() - back.at > 86400000) return;
+  try {
+    if (back.screen && window.appScreen.restore(back.screen)) return; // вернулись к тому же абзацу — прокручивать не нужно
+  } catch (e) { /* не вышло — останется экран, который открыл boot() */ }
+  window.scrollTo({ top: back.y || 0, behavior: 'instant' });
+})();
+
+if (UPD_ON) {
+  navigator.serviceWorker.addEventListener('controllerchange', updAsk);
+  updCheck();
+  // со значка приложение часто не открывается заново, а продолжается с прошлого раза — само за новой версией не сходит
+  document.addEventListener('visibilitychange', () => { if (!updGo() && document.visibilityState === 'visible') updCheck(); });
+  window.addEventListener('pageshow', (e) => { if (e.persisted && !updGo()) updCheck(); });
+  window.addEventListener('online', updCheck);
+  setInterval(() => { if (document.visibilityState === 'visible') updCheck(); }, 600000);
+}
+
+// для проверок (tools/)
+window.__upd = { get build() { return BUILD; }, get on() { return UPD_ON; }, get found() { return updNew; }, check: updCheck, busy: isBusy };
+window.__app = { UI, BOOK, BOOKS, CLOUD, CLOUDS, splash, store };
 </script>
 </body>
 </html>

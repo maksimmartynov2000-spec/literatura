@@ -1,0 +1,234 @@
+// Проверка самого приложения: все экраны на iPhone, iPad и компьютере в обеих темах; книга от начала до конца;
+// вопросы после глав, ошибка → глава, общий тест, место чтения, заставка, окна.
+// Запуск: node tools/app-check.js        — всё; only=view | read | test | misc | add — часть (части можно запускать одновременно)
+// Снимки — в .work/app/
+const { chromium } = require('playwright');
+const { spawnSync } = require('child_process');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const ROOT = path.resolve(__dirname, '..'), OUT = path.join(ROOT, '.work', 'app');
+const only = ((process.argv.find((a) => a.startsWith('only=')) || '').slice(5) || 'view,read,test,misc,add').split(',');
+let fails = 0;
+const ok = (c, what) => { console.log((c ? '  ✓ ' : '  ✗ ') + what); if (!c) fails++; };
+const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+const TWO = path.join(ROOT, '.work', 'two');
+const server = http.createServer((q, r) => {
+  if (q.url.startsWith('/two/')) { const t = q.url.split('?')[0] === '/two/'; r.writeHead(t ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8' }); r.end(t ? fs.readFileSync(path.join(TWO, 'index.html')) : ''); return; }
+  const f = path.join(ROOT, q.url.split('?')[0].replace(/^\/lit\//, '').replace(/^$/, 'index.html'));
+  if (!q.url.startsWith('/lit/') || !fs.existsSync(f)) { r.writeHead(404); r.end(); return; }
+  r.writeHead(200, { 'Content-Type': f.endsWith('.png') ? 'image/png' : f.endsWith('.js') ? 'text/javascript' : f.endsWith('manifest') ? 'application/manifest+json' : 'text/html; charset=utf-8' });
+  r.end(fs.readFileSync(f));
+});
+
+(async () => {
+  fs.mkdirSync(OUT, { recursive: true });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${server.address().port}/lit/`, browser = await chromium.launch(), errs = [];
+  const open = async (o = {}) => {
+    const ctx = await browser.newContext({ viewport: { width: o.w || 393, height: o.h || 852 }, colorScheme: o.scheme || 'light', hasTouch: true, serviceWorkers: 'block', reducedMotion: o.motion ? 'no-preference' : 'reduce' });
+    await ctx.addInitScript((s) => { window.__NOSPLASH = !s; window.__NOECHO = true; }, !!o.splash);
+    const p = await ctx.newPage();
+    p.on('pageerror', (e) => errs.push(e.message));
+    p.on('request', (r) => { if (!r.url().startsWith(url.replace('/lit/', '/'))) errs.push('запрос в сеть без кода: ' + r.url()); });
+    await p.goto((o.two ? url.replace('/lit/', '/two/') : url) + (o.q || ''));
+    p.act = (a, more = '') => p.locator(`[data-a="${a}"]${more}`).first().click();
+    p.text = (s) => p.evaluate((q) => { const e = document.querySelector(q); return e && e.textContent.replace(/\s+/g, ' ').trim(); }, s);
+    p.pick = (n) => p.locator(`#app .opt:not([disabled])[data-o="${n}"]`).first().click();
+    p.ui = () => p.evaluate(() => JSON.parse(JSON.stringify(window.__app.UI)));
+    p.done = () => ctx.close();
+    return p;
+  };
+  // весь текст виден, вбок не едет, кнопки не мельче 44, вердикт на экране
+  const look = (p) => p.evaluate(() => {
+    const bad = [], W = document.documentElement;
+    if (W.scrollWidth > innerWidth) bad.push('прокрутка вбок ' + W.scrollWidth);
+    for (const e of document.querySelectorAll('body *')) {
+      if (!e.offsetParent || !e.childNodes.length) continue;
+      if (parseFloat(getComputedStyle(e).fontSize) < 15) bad.push('мелко: ' + e.className);
+      if (e.matches('button, input')) { const r = e.getBoundingClientRect(); if (r.height < 43.5 || r.width < 43.5) bad.push(`кнопка ${Math.round(r.width)}×${Math.round(r.height)}: ${e.textContent.trim().slice(0, 20)}`); }
+      if (e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).display !== 'inline' && !e.closest('.bar-t') && !e.querySelector(':scope > .mark')) bad.push('не помещается: ' + e.className + ' ' + e.textContent.trim().slice(0, 25));
+    }
+    return [...new Set(bad)];
+  });
+
+  if (only.includes('view')) {
+    console.log('Вид всех экранов:');
+    const sizes = [['iphone15', 393, 852], ['iphone-se', 320, 568], ['iphone-land', 852, 393], ['ipadmini', 744, 1133], ['ipadpro11-land', 1194, 834], ['computer', 1440, 900]];
+    await Promise.all(sizes.map(async ([name, w, h]) => {
+      for (const scheme of ['light', 'dark']) {
+        const p = await open({ w, h, scheme }), bad = [];
+        const see = async (s) => { for (const x of await look(p)) bad.push(s + ' — ' + x); await p.screenshot({ path: path.join(OUT, `${name}-${scheme}-${s}.png`) }); };
+        await see('01-polka'); await p.act('book'); await see('02-glavy'); await p.act('ch', '[data-ch="c1"]'); await see('03-chtenie');
+        await p.pick(0); await see('04-proverka'); await p.act('more'); await see('05-konec-glavy');
+        await p.act('cq'); await p.pick(3); await see('06-vopros-glavy'); await p.act('peek'); await see('07-perechitat'); await p.act('back');
+        for (let i = 0; i < 3; i++) { await p.act('cq-next'); await p.pick(0); } await p.act('cq-next'); await see('08-itog-glavy');
+        await p.act('back'); await p.act('back'); await p.act('tab', '[data-tab="test"]'); await see('09-test'); await p.act('test-all');
+        await p.pick(2); await see('10-vopros');
+        await p.evaluate(() => { const Z = window.__app.BOOK.nekrasov.quiz; while (!Z.st.done) { Z.answer(Z.cur % 5 ? 0 : 1); Z.next(); } }); await p.act('back'); await p.act('test-res'); await see('11-itog');
+        await p.act('settings'); await see('12-nastroyki'); await p.act('close'); await p.act('test-all'); await see('13-zanovo');
+        ok(!bad.length, `${name} ${scheme}: 13 экранов` + (bad.length ? ' — ' + bad.join('; ') : ''));
+        await p.done();
+      }
+    }));
+  }
+
+  if (only.includes('read')) {
+    console.log('Вся книга подряд:');
+    const p = await open(), B = await p.evaluate(() => window.__app.BOOKS[0]);
+    await p.act('cont');
+    let theses = 0, self = 0, chq = 0; const wrong = [], bad = [];
+    for (const [ci, c] of B.chapters.entries()) {
+      if ((await p.text('.ch-head h1')) !== c.title.replace(/\s+/g, ' ')) bad.push('не та глава: ' + c.title);
+      for (;;) {
+        const q = p.locator('.feed .q .opt:not([disabled])');
+        if (await q.count()) {
+          if (await p.locator('[data-a="more"], .chend').count()) bad.push(c.id + ': вопрос пропустили');
+          const id = await p.locator('.feed .q').last().getAttribute('data-self'), x = c.items.find((i) => i.id === id);
+          await p.pick(x.good); self++;
+          if (await p.locator(`#q-${id} .verdict.good`).count() !== 1) bad.push(id + ': верный ответ не засчитан');
+        }
+        if (!(await p.locator('[data-a="more"]').count())) break;
+        await p.act('more');
+      }
+      theses += await p.locator('.feed .th').count();
+      const qs = B.test.map((t, k) => [t, k]).filter(([t]) => t.ch === c.id);
+      if (qs.length) {
+        await p.act('cq');
+        for (const [t, k] of qs) {
+          if ((await p.text('.q-t')) !== t.text.replace(/\s+/g, ' ')) bad.push('не тот вопрос: ' + t.text);
+          await p.pick(k % 7 ? 0 : 2); if (k % 7 === 0) wrong.push(k); chq++;
+          await p.act('cq-next');
+        }
+        const w = qs.filter(([, k]) => k % 7 === 0).length;
+        if ((await p.text('.score')) !== `${qs.length - w} из ${qs.length}`) bad.push(c.id + ': счёт ' + await p.text('.score'));
+      } else if (await p.locator('[data-a="cq"]').count()) bad.push(c.id + ': вопросов нет, а кнопка есть');
+      if (ci < B.chapters.length - 1) await p.act('ch');
+    }
+    ok(!bad.length, 'главы, кнопки, счёт' + (bad.length ? ' — ' + bad.slice(0, 5).join('; ') : ''));
+    ok(theses === 129 && self === 27 && chq === 100, `показаны все тезисы (${theses}), «Проверь себя» (${self}) и вопросы после глав (${chq})`);
+    await p.act('tab'); await p.act('back');
+    ok((await p.text('.ver-s')) === 'Прочитано целиком', 'на полке — «Прочитано целиком», общий тест не тронут');
+    await p.act('book'); await p.act('ch', '[data-ch="c0"]'); await p.locator('[data-a="cq"][data-list="bad"]').click();
+    const n0 = wrong.filter((k) => B.test[k].ch === 'c0').length;
+    ok((await p.text('.bar-t span')) === `вопрос 1 из ${n0}`, 'повторить ошибки главы — только ошибки');
+    for (let i = 0; i < n0; i++) { await p.pick(0); await p.act('cq-next'); }
+    await p.act('back');
+    ok(/Верно 16 из 16/.test(await p.text('.chend')), 'исправили — ошибок в главе нет');
+    await p.done();
+  }
+
+  if (only.includes('test')) {
+    console.log('Общий тест:');
+    const p = await open(), B = await p.evaluate(() => window.__app.BOOKS[0]);
+    await p.act('book'); await p.act('tab', '[data-tab="test"]'); await p.act('test-all');
+    const bad = [], wrong = [];
+    for (let k = 0; k < 100; k++) {
+      if ((await p.text('.q-t')) !== B.test[k].text.replace(/\s+/g, ' ')) bad.push('не тот вопрос ' + (k + 1));
+      const miss = k % 4 === 1; await p.pick(miss ? 1 : 0); if (miss) wrong.push(k);
+      if (miss) {
+        await p.act('peek'); const t = B.test[k], mark = await p.evaluate(() => { const e = document.querySelector('.mark'); return e && [e.id, e.getBoundingClientRect().top >= 0 && e.getBoundingClientRect().top < innerHeight]; });
+        if (!eq(mark, t.th ? ['t' + t.th, true] : null)) bad.push(`вопрос ${k + 1}: ссылка ведёт не туда ${mark}`);
+        if ((await p.text('.ch-head h1')) !== B.chapters.find((c) => c.id === t.ch).title.replace(/\s+/g, ' ')) bad.push(`вопрос ${k + 1}: не та глава`);
+        await p.act('back'); if ((await p.text('.bar-t span')) !== `вопрос ${k + 1} из 100`) bad.push('не вернулись к вопросу ' + (k + 1));
+      }
+      if (k === 40) { await p.reload(); if ((await p.text('.bar-t span')) !== 'вопрос 41 из 100') bad.push('после перезапуска не тот вопрос'); }
+      await p.act('test-next');
+    }
+    ok(!bad.length, '100 вопросов по порядку, из каждой ошибки — к нужной главе и тезису, назад — к тому же вопросу' + (bad.length ? ' — ' + bad.slice(0, 5).join('; ') : ''));
+    ok((await p.text('.score')) === `${100 - wrong.length} из 100` && await p.locator('.err').count() === wrong.length, 'итог и список ошибок');
+    ok(await p.evaluate(() => window.__app.BOOK.nekrasov.read.count()) === 0, 'переходы к главам не отметили их прочитанными');
+    await p.act('test-err');
+    ok((await p.text('.bar-t span')) === `вопрос 1 из ${wrong.length}`, 'повторить ошибки — только ошибки');
+    await p.pick(0); await p.act('back'); await p.act('test-all');
+    ok(await p.locator('#sheet').isVisible(), 'начать заново — сначала переспросили');
+    await p.act('close'); ok((await p.ui()).view === 'book', 'отмена ничего не стёрла');
+    await p.done();
+  }
+
+  if (only.includes('misc')) {
+    console.log('Место чтения, окна, заставка:');
+    let p = await open();
+    await p.act('book'); await p.act('ch', '[data-ch="c4"]'); await p.pick(1); await p.act('more'); await p.pick(1); await p.act('more');
+    const top = () => p.evaluate(() => { const b = document.querySelector('.bar').getBoundingClientRect().bottom; return [...document.querySelectorAll('.th')].find((e) => e.getBoundingClientRect().bottom > b).id; });
+    await p.evaluate(() => { const e = document.getElementById('t46'); window.scrollTo(0, e.getBoundingClientRect().top + scrollY - document.querySelector('.bar').offsetHeight + 20); });
+    await p.waitForTimeout(500);
+    const at = await top(); await p.reload(); await p.waitForTimeout(200);
+    ok(at === 't46' && await top() === at, 'закрыли и открыли — тот же тезис');
+    await p.setViewportSize({ width: 852, height: 393 }); await p.waitForTimeout(700); ok(await top() === at, 'повернули — тот же тезис');
+    await p.setViewportSize({ width: 393, height: 852 }); await p.waitForTimeout(700);
+    await p.act('settings'); await p.locator('[data-fs="2"]').click(); await p.waitForTimeout(400); await p.act('close');
+    ok(await top() === at, 'крупнее текст — тот же тезис');
+    await p.act('back'); await p.act('ch', '[data-ch="c4"]'); ok(await top() === at, 'вышли к главам и вернулись — тот же тезис');
+    await p.act('settings');
+    ok(await p.evaluate(() => document.getElementById('app').inert && window.appBusy()), 'открыто окно — страница под ним недоступна, обновление ждёт');
+    await p.keyboard.press('Escape'); ok(!(await p.locator('#sheet').isVisible()), 'Esc закрывает окно');
+    await p.act('back'); await p.act('reset'); await p.act('reset-yes');
+    ok(await p.evaluate(() => { const x = window.__app.BOOK.nekrasov; return x.read.count() === 0 && !x.read.started(); }), 'начать чтение заново — всё с начала');
+    const scr = await p.evaluate(() => { window.__app.UI.view = 'read'; window.__app.UI.ch = 'нет такой'; return window.appScreen.restore({ view: 'read', book: 'nekrasov', ch: 'c99' }) === false && window.appScreen.restore({ view: 'что-то новое' }) === false; });
+    ok(scr, 'незнакомый экран из другой версии — пропускаем');
+    await p.done();
+
+    // после обновления: каждый экран возвращается сам
+    p = await open(); await p.act('cont'); await p.pick(0);
+    const upd = async (what) => {
+      const s = await p.evaluate(() => window.appScreen.save());
+      await p.evaluate(() => { window.__app.UI.view = 'home'; window.__app.UI.book = null; });
+      await p.evaluate((x) => window.appScreen.restore(x), s);
+      const now = await p.evaluate(() => window.appScreen.save()); delete s.at; delete now.at;
+      ok(eq(s, now), 'обновление вернёт экран: ' + what);
+    };
+    await upd('чтение'); await p.act('back'); await p.act('ch', '[data-ch="c1"]'); await p.pick(1); await p.act('more'); await p.act('cq'); await p.pick(1);
+    await upd('вопрос после главы'); await p.act('peek'); await upd('перечитать'); await p.act('back'); await p.act('back'); await p.act('back');
+    await p.act('tab', '[data-tab="test"]'); await upd('раздел «Тест»'); await p.act('test-all'); await upd('вопрос теста');
+    await p.done();
+
+    // двойное касание «Дальше» не отвечает на следующий вопрос
+    p = await open(); await p.evaluate(() => { window.__NOECHO = false; });
+    await p.act('book'); await p.waitForTimeout(400); await p.act('tab', '[data-tab="test"]'); await p.waitForTimeout(400); await p.act('test-all'); await p.waitForTimeout(400);
+    const bx = await p.locator('.opt[data-o="0"]').boundingBox(); await p.mouse.dblclick(bx.x + 40, bx.y + 20);
+    ok(await p.evaluate(() => window.__app.BOOK.nekrasov.quiz.count(window.__app.BOOK.nekrasov.quiz.st)) === 1, 'двойное касание — один ответ');
+    await p.done();
+
+    await Promise.all([[393, 852], [320, 568], [852, 393], [1194, 834]].map(async ([w, h]) => {
+      const res = await Promise.all([1, 2, 3, 4, 5, 6].map(async (n) => {
+        const s = await open({ w, h, splash: 1, q: '?scene=' + n }); await s.waitForTimeout(200);
+        const r = await s.evaluate(() => { const c = document.querySelector('.sp-page').getBoundingClientRect(), v = document.querySelector('.sp-src').getBoundingClientRect(), a = document.querySelector('.sp-art').getBoundingClientRect(); return c.top >= 0 && c.bottom <= innerHeight && c.right <= innerWidth && v.bottom <= c.bottom && a.bottom <= c.bottom && a.height > 40 && window.appBusy(); });
+        await s.screenshot({ path: path.join(OUT, `splash-${w}-${n}.png`) }); await s.done(); return r;
+      }));
+      ok(res.every(Boolean), `заставка ${w}×${h}: 6 сцен помещаются` + (res.every(Boolean) ? '' : ' ' + res));
+    }));
+    p = await open({ splash: 1 }); await p.locator('#splash').click(); ok(await p.locator('#splash').count() === 1, 'касание раньше 5 с заставку не закрывает');
+    await p.waitForTimeout(5200); ok(await p.locator('#splash.ready').count() === 1, 'с 5-й секунды — «Коснитесь, чтобы начать»');
+    await p.locator('#splash').click(); ok(await p.locator('#splash').count() === 0 && !(await p.evaluate(() => window.appBusy())), 'коснулись — открылась полка');
+    await p.goto(url + '?app-v=1'); ok(await p.locator('#splash').count() === 0, 'после обновления заставки нет');
+    await p.done();
+  }
+  if (only.includes('add')) {
+    console.log('Вторая книга — только тексты (docs/primer):');
+    fs.rmSync(TWO, { recursive: true, force: true }); fs.mkdirSync(TWO, { recursive: true });
+    const books = path.join(TWO, 'books'), out = path.join(TWO, 'index.html'), K = path.join(books, 'kolobok');
+    fs.cpSync(path.join(ROOT, 'books'), books, { recursive: true }); fs.cpSync(path.join(ROOT, 'docs', 'primer'), books, { recursive: true });
+    const build = () => { const x = spawnSync('python3', [path.join(__dirname, 'build.py'), '--books=' + books, '--out=' + out], { encoding: 'utf8' }); return [x.status, x.stdout]; };
+    ok(build()[0] === 0, 'сборка прошла');
+    const p = await open({ two: 1 }), n = await p.evaluate(() => window.__app.BOOKS.findIndex((b) => b.id === 'kolobok'));
+    ok(n > 0 && await p.locator('.book').count() === await p.evaluate(() => window.__app.BOOKS.length), 'на полке — обе книги');
+    await p.act('cont', '[data-book="kolobok"]'); await p.pick(1); await p.act('cq'); await p.pick(3); await p.act('peek');
+    ok(await p.locator('#t1.mark').count() === 1, 'вопрос после главы и ссылка на тезис работают'); await p.act('back'); await p.act('cq-next'); await p.act('ch');
+    ok(/Вопросы по главе/i.test(await p.text('#app')), 'глава без «Проверь себя» открылась целиком');
+    await p.act('back'); await p.act('tab', '[data-tab="test"]'); await p.act('test-all'); await p.pick(0); await p.act('test-next'); await p.pick(0); await p.act('test-next');
+    ok((await p.text('.score')) === '2 из 2', 'тест пройден'); await p.act('back'); await p.act('back'); await p.reload();
+    ok(/Прочитано целиком/.test(await p.text('[data-book="kolobok"]')) && !/Прочитано/.test(await p.text('[data-book="nekrasov"]')), 'прогресс у каждой книги свой');
+    for (const x of await look(p)) ok(false, x); await p.screenshot({ path: path.join(OUT, 'two.png') }); await p.done();
+    const was = fs.readFileSync(out, 'utf8'), breaks = [
+      ['test.txt', '[2 c1 т4]', '[3 c1 т4]', /test\.txt, строка \d+: номер 3/], ['test.txt', '[2 c1 т4]', '[2 c0 т4]', /тезис 4 не из главы c0/], ['test.txt', '- Волк\n', '', /вариантов 3/],
+      ['read.txt', '+ Его положили', '- Его положили', /ровно один/], ['read.txt', '[c1]', '[c0]', /метка c0 уже занята/], ['read.txt', '**пригоршни две**', '**пригоршни две', /не закрыт/], ['book.txt', 'номер: 2', 'номер: 1', /встречается дважды/]];
+    const bad = breaks.filter(([f, a, b, re]) => { const q = path.join(K, f), t = fs.readFileSync(q, 'utf8'); fs.writeFileSync(q, t.replace(a, b)); const [s, o] = build(); fs.writeFileSync(q, t); return !(t.includes(a) && s === 2 && re.test(o)); });
+    ok(!bad.length && fs.readFileSync(out, 'utf8') === was, 'ошибки в текстах — сборка называет файл и причину, страницу не портит' + (bad.length ? ' — не поймано: ' + bad.map((x) => x[1]).join('; ') : ''));
+  }
+  ok(!errs.length, 'без ошибок и без запросов в сеть' + (errs.length ? ' — ' + [...new Set(errs)].slice(0, 4).join('; ') : ''));
+  await browser.close(); server.close();
+  console.log(fails ? `\nНе прошло: ${fails}` : '\nВсё прошло. Снимки — в .work/app/');
+  process.exit(fails ? 1 : 0);
+})().catch((e) => { console.error(e); process.exit(1); });
