@@ -24,7 +24,8 @@ const VERSION = (document.querySelector('meta[name="app-version"]') || {}).conte
 const $ = (s, r) => (r || document).querySelector(s);
 const app = $('#app');
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const rich = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\{([^{}]*)\}/g, '<q>$1</q>'); // {дословная цитата}
+const rich = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\{([^{}]*)\}/g, '<q>$1</q>')
+  .replace(/\d+–\d+/g, '<span class="nb">$&</span>'); // {дословная цитата}; «1862–1863» не разрывать
 const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; };
 const still = () => !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;

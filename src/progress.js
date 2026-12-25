@@ -144,7 +144,6 @@ function makeReader(b, P) {
   for (const c of CH) for (const x of c.items) if (x.k === 'q') know.q[x.id] = x.opts.length;
 
   const rev = (c) => Math.max(0, Math.min(S.rev[c.id] || 0, c.items.length));
-  // прочитана: открыта до конца, и на последний вопрос ответили
   // прочитана: открыта до конца и на последний вопрос ответили; в пересказах — на все (без ответа дальше не пускает)
   const done = (c) => { const z = c.items[c.items.length - 1]; if (b.vid) return rev(c) >= c.items.length && c.items.every((x) => x.k !== 'q' || S.ans[x.id] !== undefined); return rev(c) >= c.items.length && (z.k !== 'q' || S.ans[z.id] !== undefined); };
   const R = {

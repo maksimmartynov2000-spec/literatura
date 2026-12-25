@@ -242,6 +242,7 @@ p:last-child { margin-bottom: 0; }
 .th.mark { background: var(--accent-soft); border-radius: 12px; padding: 10px 12px; margin-left: -12px; margin-right: -12px; }
 .th.mark.m-dn { margin-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .th.mark.m-up { border-top-left-radius: 0; border-top-right-radius: 0; }
+.nb { white-space: nowrap; }
 q { quotes: "«" "»" "„" "“"; font-style: italic; }
 .q-note { font-size: 15px; color: var(--muted); margin: -6px 0 12px; }
 .disc { background: var(--accent-soft); border-radius: 14px; padding: 16px 18px; margin: 0 0 18px; }

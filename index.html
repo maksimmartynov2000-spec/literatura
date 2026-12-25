@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2026-12-25·3305207d">
+<meta name="app-build" content="2026-12-25·97de4d69">
 <meta name="app-version" content="2">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
@@ -274,6 +274,7 @@ p:last-child { margin-bottom: 0; }
 .th.mark { background: var(--accent-soft); border-radius: 12px; padding: 10px 12px; margin-left: -12px; margin-right: -12px; }
 .th.mark.m-dn { margin-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .th.mark.m-up { border-top-left-radius: 0; border-top-right-radius: 0; }
+.nb { white-space: nowrap; }
 q { quotes: "«" "»" "„" "“"; font-style: italic; }
 .q-note { font-size: 15px; color: var(--muted); margin: -6px 0 12px; }
 .disc { background: var(--accent-soft); border-radius: 14px; padding: 16px 18px; margin: 0 0 18px; }
@@ -633,7 +634,8 @@ const VERSION = (document.querySelector('meta[name="app-version"]') || {}).conte
 const $ = (s, r) => (r || document).querySelector(s);
 const app = $('#app');
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const rich = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\{([^{}]*)\}/g, '<q>$1</q>'); // {дословная цитата}
+const rich = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\{([^{}]*)\}/g, '<q>$1</q>')
+  .replace(/\d+–\d+/g, '<span class="nb">$&</span>'); // {дословная цитата}; «1862–1863» не разрывать
 const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; };
 const still = () => !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1104,7 +1106,6 @@ function makeReader(b, P) {
   for (const c of CH) for (const x of c.items) if (x.k === 'q') know.q[x.id] = x.opts.length;
 
   const rev = (c) => Math.max(0, Math.min(S.rev[c.id] || 0, c.items.length));
-  // прочитана: открыта до конца, и на последний вопрос ответили
   // прочитана: открыта до конца и на последний вопрос ответили; в пересказах — на все (без ответа дальше не пускает)
   const done = (c) => { const z = c.items[c.items.length - 1]; if (b.vid) return rev(c) >= c.items.length && c.items.every((x) => x.k !== 'q' || S.ans[x.id] !== undefined); return rev(c) >= c.items.length && (z.k !== 'q' || S.ans[z.id] !== undefined); };
   const R = {
@@ -1591,7 +1592,7 @@ function versCard(b) { // книга в нескольких пересказа�
   const X = BOOK[b.id], on = X.all.filter((x) => x.read.started() || x.quiz.going() || x.quiz.fin()), num = X.all.map((x) => thesesIn(x.read));
   const line = (x) => {
     const n = x.read.count(), all = x.read.CH.length, Z = x.quiz, t = [];
-    if (x.read.started()) t.push(n === all ? 'прочитано целиком' : `прочитано ${n}&nbsp;${plural(n, 'глава', 'главы', 'глав')} из&nbsp;${all}`);
+    if (x.read.started()) t.push(n === all ? 'прочитано целиком' : `${plural(n, 'прочитана', 'прочитано', 'прочитано')} ${n}&nbsp;${plural(n, 'глава', 'главы', 'глав')} из&nbsp;${all}`);
     if (Z.going()) t.push(`тест ${of(Z.count(Z.st), Z.st.list.length)}`);
     else if (Z.fin()) t.push(`тест: верно ${of(Z.st.list.length - Z.wrong().length, Z.st.list.length)}`);
     return `${esc(x.b.name)}: ${t.join(' · ')}`;
@@ -1609,7 +1610,7 @@ function viewHome() {
     const { read: R, quiz: Z } = BOOK[b.id], n = R.count(), all = R.CH.length;
     const nt = thesesIn(R), share = shareOf(R);
     const line = [];
-    if (R.started()) line.push(n === all ? 'Прочитано целиком' : `Прочитано ${n}&nbsp;${plural(n, 'глава', 'главы', 'глав')} из&nbsp;${all}`);
+    if (R.started()) line.push(n === all ? 'Прочитано целиком' : `${plural(n, 'Прочитана', 'Прочитано', 'Прочитано')} ${n}&nbsp;${plural(n, 'глава', 'главы', 'глав')} из&nbsp;${all}`);
     if (Z.going()) line.push(`тест ${of(Z.count(Z.st), Z.st.list.length)}`);
     else if (Z.fin()) line.push(`тест: верно ${of(Z.st.list.length - Z.wrong().length, Z.st.list.length)}`);
     return `<article class="card book" data-book="${b.id}"><div class="spine"></div><div class="book-in">

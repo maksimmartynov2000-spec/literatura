@@ -84,7 +84,7 @@ function versCard(b) { // книга в нескольких пересказа�
   const X = BOOK[b.id], on = X.all.filter((x) => x.read.started() || x.quiz.going() || x.quiz.fin()), num = X.all.map((x) => thesesIn(x.read));
   const line = (x) => {
     const n = x.read.count(), all = x.read.CH.length, Z = x.quiz, t = [];
-    if (x.read.started()) t.push(n === all ? 'прочитано целиком' : `прочитано ${n}&nbsp;${plural(n, 'глава', 'главы', 'глав')} из&nbsp;${all}`);
+    if (x.read.started()) t.push(n === all ? 'прочитано целиком' : `${plural(n, 'прочитана', 'прочитано', 'прочитано')} ${n}&nbsp;${plural(n, 'глава', 'главы', 'глав')} из&nbsp;${all}`);
     if (Z.going()) t.push(`тест ${of(Z.count(Z.st), Z.st.list.length)}`);
     else if (Z.fin()) t.push(`тест: верно ${of(Z.st.list.length - Z.wrong().length, Z.st.list.length)}`);
     return `${esc(x.b.name)}: ${t.join(' · ')}`;
@@ -102,7 +102,7 @@ function viewHome() {
     const { read: R, quiz: Z } = BOOK[b.id], n = R.count(), all = R.CH.length;
     const nt = thesesIn(R), share = shareOf(R);
     const line = [];
-    if (R.started()) line.push(n === all ? 'Прочитано целиком' : `Прочитано ${n}&nbsp;${plural(n, 'глава', 'главы', 'глав')} из&nbsp;${all}`);
+    if (R.started()) line.push(n === all ? 'Прочитано целиком' : `${plural(n, 'Прочитана', 'Прочитано', 'Прочитано')} ${n}&nbsp;${plural(n, 'глава', 'главы', 'глав')} из&nbsp;${all}`);
     if (Z.going()) line.push(`тест ${of(Z.count(Z.st), Z.st.list.length)}`);
     else if (Z.fin()) line.push(`тест: верно ${of(Z.st.list.length - Z.wrong().length, Z.st.list.length)}`);
     return `<article class="card book" data-book="${b.id}"><div class="spine"></div><div class="book-in">
