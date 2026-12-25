@@ -20,7 +20,11 @@ const splash = (() => {
   // стихи — по словам
   const words = sc.v.join(' ').split(' ').length, step = Math.min(0.32, 3.2 / words);
   let wi = 0;
-  const verse = sc.v.map((line) => '<span class="l">' + line.split(' ').map((w) => `<span class="w" style="--d:${(0.5 + step * wi++).toFixed(2)}s">${esc(w)}</span>`).join(' ') + '</span>').join('');
+  // {цитата} внутри рассказа — курсивом в «ёлочках»; без скобок — стихи, всё курсивом
+  const prose = sc.v.some((l) => l.includes('{'));
+  let inQ = false;
+  const word = (w) => w.split(/([{}])/).map((s) => { if (s === '{') { inQ = true; return '<i>«</i>'; } if (s === '}') { inQ = false; return '<i>»</i>'; } return s && (inQ ? `<i>${esc(s)}</i>` : esc(s)); }).join('');
+  const verse = sc.v.map((line) => '<span class="l">' + line.split(' ').map((w) => `<span class="w" style="--d:${(0.5 + step * wi++).toFixed(2)}s">${word(w)}</span>`).join(' ') + '</span>').join('');
   // рисунок — по линиям
   const per = 3.6 / sc.art.length;
   const art = sc.art.map(([kind, turn, d], i) => {
@@ -33,7 +37,7 @@ const splash = (() => {
   el.dataset.scene = n;
   el.setAttribute('aria-label', 'Заставка');
   el.innerHTML = `<div class="sp-page"><h1 class="sp-title">${esc(book.title)}</h1><p class="sp-sub">${esc(book.author)}</p>
-    <div class="sp-body"><div class="sp-text"><p class="sp-verse">${verse}</p><p class="sp-src" style="--d:${(0.9 + step * wi).toFixed(2)}s">— ${esc(sc.src)}</p></div>
+    <div class="sp-body"><div class="sp-text"><p class="sp-verse${prose ? ' prose' : ''}">${verse}</p><p class="sp-src" style="--d:${(0.9 + step * wi).toFixed(2)}s">— ${esc(sc.src)}</p></div>
     <div class="sp-pic"><svg class="sp-art" viewBox="0 0 240 200" aria-hidden="true">${art}</svg></div></div></div><div class="sp-hint">Коснитесь, чтобы начать</div>`;
   document.body.append(el);
   app.inert = true;

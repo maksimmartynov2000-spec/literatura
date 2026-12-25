@@ -4,7 +4,10 @@
 //   { id, author, title, about: [], parts: [{title, sub}], cloudRead, cloudTest, oldRead, oldTest,
 //     chapters: [{id, part, title, items: [{k: 't', n, text, quote} | {k: 'q', id, text, opts, good, why}]}],
 //     test: [{ch, th, text, opts, why}] — opts[0] верный, номер вопроса — место в списке,
-//     splash: [{src, v: [строки], art: [[вид, поворот, путь]]}] }
+//     splash: [{src, v: [строки], art: [[вид, поворот, путь]]}], discuss: {глава: [вопросы к уроку]} }
+// Книга в нескольких пересказах: вместо parts, chapters и test — vers: [{id, name, time, desc, parts, chapters, test}], одна запись cloud (предел cloudMax),
+//   прежнее приложение oldApp. У главы бывает kick («Глава первая»), у вопроса в чтении — guess («Что будет дальше?», не в счёт);
+//   test собран из вопросов чтения: у них есть id, а th…to — эпизод перед вопросом.
 
 // на github.io у всех приложений владельца один адрес: ключи берутся из адреса приложения, чужих не трогаем
 const APP_KEY = 'app-' + location.pathname.replace(/[^a-z0-9]+/gi, '-');
@@ -21,7 +24,7 @@ const VERSION = (document.querySelector('meta[name="app-version"]') || {}).conte
 const $ = (s, r) => (r || document).querySelector(s);
 const app = $('#app');
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const rich = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+const rich = (t) => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\{([^{}]*)\}/g, '<q>$1</q>'); // {дословная цитата}
 const shuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const plural = (n, one, few, many) => { const a = n % 10, b = n % 100; return a === 1 && b !== 11 ? one : a >= 2 && a <= 4 && (b < 12 || b > 14) ? few : many; };
 const still = () => !!window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;

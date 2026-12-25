@@ -167,6 +167,14 @@ p:last-child { margin-bottom: 0; }
 .ask { border-color: var(--accent); }
 .ask h2 { font-size: 24px; margin: 0 0 8px; }
 .tabs { margin: 16px 0; }
+.vers { margin: 16px 0 0; }
+.seg.vers button { padding: 0 2px; min-width: 0; }
+.seg.vers button[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); }
+@media (max-width: 359px) { .seg.vers button { font-size: 15px; } }
+.vers-d { font-size: 15px; color: var(--muted); margin: 10px 4px 0; line-height: 1.45; }
+.vers-d b { color: var(--text); font-weight: 600; }
+.card.list.solo { margin-top: 16px; }
+.self .btn { margin-top: 6px; }
 .part { font-size: 23px; margin: 26px 0 8px; }
 .part-s { font-size: 15px; color: var(--muted); margin: -4px 0 10px; }
 .card.list { padding: 4px 18px; }
@@ -232,6 +240,18 @@ p:last-child { margin-bottom: 0; }
 }
 .th blockquote { margin: .5em 0 0; padding: 2px 0 2px 16px; border-left: 3px solid var(--accent); font-style: italic; white-space: pre-line; }
 .th.mark { background: var(--accent-soft); border-radius: 12px; padding: 10px 12px; margin-left: -12px; margin-right: -12px; }
+.th.mark.m-dn { margin-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.th.mark.m-up { border-top-left-radius: 0; border-top-right-radius: 0; }
+q { quotes: "«" "»" "„" "“"; font-style: italic; }
+.q-note { font-size: 15px; color: var(--muted); margin: -6px 0 12px; }
+.disc { background: var(--accent-soft); border-radius: 14px; padding: 16px 18px; margin: 0 0 18px; }
+.disc .q-k { margin-bottom: 4px; }
+.disc p { font-size: 15px; color: var(--muted); margin: 0 0 8px; }
+.disc ol { margin: 0; padding-left: 1.3em; }
+.disc li { font-family: var(--serif); font-size: 18px; line-height: 1.5; margin: 6px 0; }
+.offer { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 2px 12px; background: var(--accent-soft); font-size: 15px; }
+.offer button { min-height: 44px; min-width: 44px; padding: 0 10px; border: 0; background: none; color: var(--accent); font: 600 15px/1.2 var(--sans); cursor: pointer; }
+.offer svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 .th.new { animation: fadein .45s ease both; }
 @keyframes fadein { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .th.new { animation: none; } .prog i, .bar-p i { transition: none; } }
@@ -479,6 +499,8 @@ html.lock { overflow: hidden; }
 .sp-verse { margin: 10px 0 0; font-size: 22px; line-height: 1.42; font-style: italic; }
 .sp-verse span.l { display: block; }
 .sp-verse .w { display: inline-block; animation: spWord .7s ease var(--d, 0s) both; }
+.sp-verse.prose { font-style: normal; font-size: 20px; line-height: 1.42; }
+.sp-verse.prose i { font-style: italic; }
 .sp-src { margin: 10px 0 0; font-size: 15px; color: var(--sp-soft); animation: spFade .8s ease var(--d, 0s) both; }
 .sp-hint {
   position: absolute;
@@ -501,6 +523,7 @@ html.lock { overflow: hidden; }
   .sp-sub { font-size: 18px; }
   .sp-art { max-width: 480px; max-height: 40vh; }
   .sp-verse { font-size: 30px; margin-top: 18px; }
+  .sp-verse.prose { font-size: 25px; }
   .sp-src { font-size: 17px; margin-top: 14px; }
 }
 @media (min-width: 900px) and (min-aspect-ratio: 1/1) {
@@ -512,6 +535,7 @@ html.lock { overflow: hidden; }
   .sp-art { max-width: 440px; max-height: 52vh; }
   .sp-pic { padding-top: 0; }
   .sp-verse { font-size: clamp(24px, 2.6vw, 30px); margin-top: 0; }
+  .sp-verse.prose { font-size: 24px; }
   .sp-src { font-size: 17px; margin-top: 16px; }
 }
 /* низкие экраны (iPhone SE 320×568): рисунок и строфа поменьше, чтобы подпись оставалась в карточке */
@@ -520,6 +544,7 @@ html.lock { overflow: hidden; }
   .sp-body { margin-top: 10px; }
   .sp-art { max-width: 250px; max-height: 30vh; }
   .sp-verse { font-size: 19px; line-height: 1.35; margin-top: 8px; }
+  .sp-verse.prose { font-size: 17px; }
   .sp-src { margin-top: 8px; }
 }
 /* телефон боком: страница книги разворотом — строфа слева, рисунок справа, всё внутри карточки */
@@ -533,6 +558,7 @@ html.lock { overflow: hidden; }
   .sp-pic { flex: 1 1 0; padding-left: 22px; border-left: 1px solid var(--sp-edge); order: 0; }
   .sp-art { max-width: 340px; max-height: calc(100vh - 160px); max-height: calc(100dvh - 160px); }
   .sp-verse { font-size: 20px; line-height: 1.32; margin-top: 0; }
+  .sp-verse.prose { font-size: 17px; }
   .sp-src { font-size: 15px; margin-top: 8px; }
   .sp-hint { bottom: calc(14px + env(safe-area-inset-bottom)); }
 }

@@ -18,7 +18,7 @@ function mock(o) {
       return { ok: 1, rev: was.rev, data: was.data === null ? null : was.data.slice(part * S.part, (part + 1) * S.part), part, parts };
     }
     if (typeof q.data !== 'string' || !/^[A-Za-z0-9._-]+$/.test(q.data)) return { error: 'data' };
-    if (q.data.length > S.max) return { error: 'size' };
+    if (q.data.length > (S.max[q.app] || S.max)) return { error: 'size' };
     if (!Number.isInteger(q.rev) || q.rev !== was.rev) return { error: 'rev', rev: was.rev };
     S.db[k] = { rev: was.rev + 1, data: q.data }; return { ok: 1, rev: was.rev + 1 };
   };

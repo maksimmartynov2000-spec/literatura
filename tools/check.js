@@ -187,6 +187,17 @@ const ok = (cond, what) => { console.log((cond ? '  ✓ ' : '  ✗ ') + what); i
   await vis(page, 'hidden'); await vis(page, 'visible');
   ok(await same(page), 'та же версия — свернули и вернулись, ничего не происходит');
 
+  // два снимка одинаковы. Сглаживание букв браузер иногда считает заново — разница до 2 оттенков из 255 глазу не видна
+  const looksSame = async (pg, one, two) => {
+    if (one.equals(two)) return true;
+    const p = await pg.context().newPage(), src = [one, two].map((x) => 'data:image/png;base64,' + x.toString('base64'));
+    const most = await p.evaluate(async (urls) => {
+      const [x, y] = await Promise.all(urls.map(async (u) => { const i = new Image(); i.src = u; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const t = c.getContext('2d'); t.drawImage(i, 0, 0); return t.getImageData(0, 0, i.width, i.height); }));
+      if (x.width !== y.width || x.height !== y.height) return 255;
+      let m = 0; for (let k = 0; k < x.data.length; k++) m = Math.max(m, Math.abs(x.data[k] - y.data[k])); return m;
+    }, src);
+    await p.close(); return most <= 2;
+  };
   await page.evaluate(() => { window.scrollTo(0, 777); window.__screen = { tab: 'третья' }; });
   const keys = await saved(page);
   put('/one/', 2);
@@ -194,7 +205,7 @@ const ok = (cond, what) => { console.log((cond ? '  ✓ ' : '  ✗ ') + what); i
   await check(page);
   ok(await till(page, 'found', V(2)), 'новая версия скачалась');
   await page.waitForTimeout(500);
-  ok(await same(page) && await build(page) === V(1) && before.equals(await page.screenshot()), 'на экране ничего не изменилось, перезагрузки нет');
+  ok(await same(page) && await build(page) === V(1) && await looksSame(page, before, await page.screenshot()), 'на экране ничего не изменилось, перезагрузки нет');
   await vis(page, 'hidden');
   ok(await till(page, 'build', V(2)), 'свернули — включилась новая версия');
   ok(await page.evaluate(() => Math.round(window.scrollY)) === 777, 'прокрутка на месте');
