@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="app-build" content="dev">
+<meta name="app-version" content="1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#F4EEE2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#171511" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Литература">
+<meta name="application-name" content="Литература">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>Литература — книги в тезисах и тесты</title>
+<!--
+  Этот файл собран из src/ и books/ командой python3 tools/build.py — руками его не править.
+  Версия для людей (app-version) — целое число, меняется в src/page.html: каждый PR, который меняет приложение, поднимает её на 1.
+  Метка сборки (app-build) должна оставаться в самом начале файла: её ставит tools/stamp.py — ту же, что в sw.js.
+-->
+<script>
+  // true — страница открылась после фонового обновления, false — обычный запуск. После обновления человек возвращается
+  // туда, где был, без заставки. Стоит в <head>, чтобы признак был готов до первого экрана.
+  window.appUpdated = /[?&]app-v=/.test(location.search);
+</script>
+<script>try{var K='app-'+location.pathname.replace(/[^a-z0-9]+/gi,'-')+':',t=JSON.parse(localStorage.getItem(K+'theme')||'"auto"');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t;var z=JSON.parse(localStorage.getItem(K+'size')||'1');if(z===0||z===2)document.documentElement.dataset.size=String(z)}catch(e){}</script>
+<style>
+/*@CSS@*/
+</style>
+</head>
+<body>
+<div id="app"></div>
+<div id="veil" hidden></div>
+<div id="sheet" role="dialog" aria-modal="true" tabindex="-1" hidden></div>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+/*@DATA@*/
+/*@JS@*/
+</script>
+</body>
+</html>

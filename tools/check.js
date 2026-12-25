@@ -1,5 +1,6 @@
 // Проверка: вид на ширине 393 (iPhone 15) и 744 (iPad mini), светлая и тёмная тема; список файлов в sw.js;
 // номер версии, старые сохранения, обновление в фоне, стёртая копия, работа без интернета, два приложения на одном адресе.
+// Экраны самого приложения проверяет tools/app-check.js, облако — tools/cloud-check.js.
 // Запуск: node tools/check.js   (нужен Playwright; скриншоты — в .work/)
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
@@ -11,7 +12,7 @@ const ROOT = path.resolve(__dirname, '..');
 const WORK = path.join(ROOT, '.work');
 
 // Что лежит в репозитории, но самому приложению не нужно. Всё остальное должно быть в списке FILES в sw.js.
-const NOT_SITE = [/^sw\.js$/, /^tools\//, /(^|\/)\./, /\.md$/i, /^LICENSE/i, /^CNAME$/];
+const NOT_SITE = [/^sw\.js$/, /^(tools|src|books|docs)\//, /(^|\/)\./, /\.md$/i, /^LICENSE/i, /^CNAME$/];
 
 const PAGE = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
@@ -56,6 +57,9 @@ const ok = (cond, what) => { console.log((cond ? '  ✓ ' : '  ✗ ') + what); i
   const extra = FILES.filter((f) => f !== './' && !repo.includes(f));
   ok(lost.length === 0, 'все файлы сайта есть в списке FILES в sw.js' + (lost.length ? ' — нет: ' + lost.join(', ') : ''));
   ok(extra.length === 0, 'в списке FILES нет лишнего' + (extra.length ? ' — лишние: ' + extra.join(', ') : ''));
+  let fresh = true;
+  try { execFileSync('python3', [path.join(__dirname, 'build.py'), '--check']); } catch (e) { fresh = false; }
+  ok(fresh, 'книги без ошибок, index.html собран из исходников (python3 tools/build.py)');
   const mark = (PAGE.match(RX_META) || [])[2];
   ok(mark && mark === (SW.match(RX_BUILD) || [])[2], `метка в index.html и sw.js одна и та же (${mark})`);
 
@@ -91,6 +95,7 @@ const ok = (cond, what) => { console.log((cond ? '  ✓ ' : '  ✗ ') + what); i
   for (const [name, w, h] of [['iphone15', 393, 852], ['ipadmini', 744, 1133], ['ipadmini-land', 1133, 744]]) {
     for (const scheme of ['light', 'dark']) {
       const ctx = await browser.newContext({ viewport: { width: w, height: h }, colorScheme: scheme, deviceScaleFactor: 1, hasTouch: true, serviceWorkers: 'block' });
+      await ctx.addInitScript(() => { window.__NOSPLASH = true; });
       const page = await ctx.newPage();
       const errs = [];
       page.on('pageerror', (e) => errs.push(String(e)));
@@ -111,7 +116,7 @@ const ok = (cond, what) => { console.log((cond ? '  ✓ ' : '  ✗ ') + what); i
   const phone = async () => {
     const ctx = await browser.newContext({ viewport: { width: 393, height: 852 } });
     await ctx.addInitScript(() => {
-      window.__busy = false; window.__screen = { tab: 'первая' }; window.__restored = null;
+      window.__NOSPLASH = true; window.__busy = false; window.__screen = { tab: 'первая' }; window.__restored = null;
       const fix = (k, v) => Object.defineProperty(window, k, { get: () => v, set() {} });
       fix('appBusy', () => window.__busy);
       fix('appScreen', { save: () => window.__screen, restore: (s) => { window.__restored = s; } });
@@ -154,13 +159,18 @@ const ok = (cond, what) => { console.log((cond ? '  ✓ ' : '  ✗ ') + what); i
   for (const s of JSON.parse(fs.readFileSync(path.join(__dirname, 'saves.json'), 'utf8'))) {
     const c = await browser.newContext({ viewport: { width: 393, height: 852 }, serviceWorkers: 'block' });
     // ключ — как APP_KEY в index.html; поменяли его в приложении — прогресс у людей пропадёт, и проверка это покажет
-    await c.addInitScript((d) => { for (const k in d) localStorage.setItem('app-' + location.pathname.replace(/[^a-z0-9]+/gi, '-') + ':' + k, JSON.stringify(d[k])); }, s['данные']);
+    // «ключи» — записи прежних приложений на том же адресе, их имена — как есть
+    await c.addInitScript(([d, raw]) => {
+      window.__NOSPLASH = true;
+      for (const k in d) localStorage.setItem('app-' + location.pathname.replace(/[^a-z0-9]+/gi, '-') + ':' + k, JSON.stringify(d[k]));
+      for (const k in raw) localStorage.setItem(k, JSON.stringify(raw[k]));
+    }, [s['данные'] || {}, s['ключи'] || {}]);
     const p = await c.newPage(), bad = [];
     p.on('pageerror', (e) => bad.push(String(e)));
     await p.goto(origin + '/saves/');
     await p.waitForTimeout(300);
     for (const [sel, want] of Object.entries(s['видно'])) {
-      const got = await p.evaluate((q) => { const el = document.querySelector(q); return el && ('value' in el ? el.value : el.textContent.trim()); }, sel);
+      const got = await p.evaluate((q) => { const el = document.querySelector(q); return el && (el.matches('input, textarea, select') ? el.value : el.textContent.replace(/\s+/g, ' ').trim()); }, sel);
       if (got !== want) bad.push(`${sel}: «${got}» вместо «${want}»`);
     }
     ok(bad.length === 0, s['что'] + (bad.length ? ' — ' + bad.join('; ') : ''));
@@ -177,8 +187,6 @@ const ok = (cond, what) => { console.log((cond ? '  ✓ ' : '  ✗ ') + what); i
   await vis(page, 'hidden'); await vis(page, 'visible');
   ok(await same(page), 'та же версия — свернули и вернулись, ничего не происходит');
 
-  const note = await page.$('#note'); // заметка есть только в самом шаблоне
-  if (note) { await note.fill('пишу заметку'); await note.evaluate((el) => el.blur()); }
   await page.evaluate(() => { window.scrollTo(0, 777); window.__screen = { tab: 'третья' }; });
   const keys = await saved(page);
   put('/one/', 2);
@@ -196,7 +204,6 @@ const ok = (cond, what) => { console.log((cond ? '  ✓ ' : '  ✗ ') + what); i
   ok(keys.every((k) => kept.includes(k)), 'сохранения на месте');
   ok(page.url() === origin + '/one/?class=7#part', 'адрес прежний, без служебной метки');
   ok(eq(await caches_(page), ['app:/one/:' + V(2)]), 'прежняя копия удалена');
-  if (note) ok(await page.inputValue('#note') === 'пишу заметку', 'заметка сохранилась');
   await page.reload();
   ok(await updated(page, false), 'страницу перезагрузили — appUpdated снова false');
 
@@ -256,8 +263,9 @@ const ok = (cond, what) => { console.log((cond ? '  ✓ ' : '  ✗ ') + what); i
   put('/fix/', 1, ['img/a.txt']); site.set('/fix/img/a.txt', 'картинка');
   let fix = await open(ctx, '/fix/');
   const FIX = 'app:/fix/:' + V(1);
+  const HAVE = FILES.map((f) => '/fix/' + (f === './' ? '' : f)), ALL = [...HAVE, '/fix/img/a.txt'].sort(); HAVE.sort();
   const inCopy = (p) => p.evaluate(async (n) => (await (await caches.open(n)).keys()).map((r) => new URL(r.url).pathname).sort(), FIX);
-  const filled = async (p) => { for (let i = 0; i < 30; i++) { if (eq(await inCopy(p), ['/fix/', '/fix/img/a.txt'])) return true; await p.waitForTimeout(200); } return false; };
+  const filled = async (p) => { for (let i = 0; i < 30; i++) { if (eq(await inCopy(p), ALL)) return true; await p.waitForTimeout(200); } return false; };
   const reopen = async (p) => { await p.close(); return open(ctx, '/fix/'); };
   const foreign = (await caches_(fix)).filter((k) => k !== FIX);
   const offline = async (on) => { down = on; await ctx.setOffline(on); };
@@ -284,7 +292,7 @@ const ok = (cond, what) => { console.log((cond ? '  ✓ ' : '  ✗ ') + what); i
   await fix.evaluate(async (n) => (await caches.open(n)).delete('img/a.txt'), FIX);
   putPage('/fix/', 2); site.set('/fix/img/a.txt', 'картинка новой версии'); // страница на сайте уже другая, sw.js — ещё прежний
   fix = await reopen(fix); await fix.waitForTimeout(1000);
-  ok(await build(fix) === V(1) && eq(await inCopy(fix), ['/fix/']), 'на сайте другая версия — её файлы в копию не попадают');
+  ok(await build(fix) === V(1) && eq(await inCopy(fix), HAVE), 'на сайте другая версия — её файлы в копию не попадают');
   put('/fix/', 2, ['img/a.txt']);
   await check(fix); await till(fix, 'found', V(2)); await vis(fix, 'hidden');
   ok(await till(fix, 'build', V(2)) && eq((await caches_(fix)).filter((k) => k.startsWith('app:/fix/')), ['app:/fix/:' + V(2)]), 'выкладка закончилась — обновилось как обычно');
