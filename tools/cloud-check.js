@@ -21,7 +21,7 @@ let fails = 0;
 (async () => {
   await new Promise((a) => server.listen(0, '127.0.0.1', a));
   const org = `http://127.0.0.1:${server.address().port}`, br = await chromium.launch();
-  const srv = () => mock({ codes: [A, B], off: [OFF], apps: ['nkz', 'nkt', 'chd', 'oid', 'bsp', 'obl', 'ion', 'cvf', 'lvs', 'plt', 'grz'], max: { nkz: 4000, nkt: 4000, chd: 10000, oid: 10000, bsp: 10000, obl: 10000, ion: 10000, cvf: 10000, lvs: 10000, plt: 10000, grz: 10000 } });
+  const srv = () => mock({ codes: [A, B], off: [OFF], apps: ['nkz', 'nkt', 'chd', 'oid', 'bsp', 'obl', 'ion', 'cvf', 'lvs', 'plt', 'grz', 'pin'], max: { nkz: 4000, nkt: 4000, chd: 10000, oid: 10000, bsp: 10000, obl: 10000, ion: 10000, cvf: 10000, lvs: 10000, plt: 10000, grz: 10000, pin: 10000 } });
   const rec = (S, app, code = A) => { const d = S.db[code + '/' + app]; return d ? JSON.parse(zlib.inflateSync(Buffer.from(d.data, 'base64url')).toString()) : null; };
   // записать в облако так, как записало бы другое устройство; edit — поменять то, что там лежит
   const put = (S, app, x, code = A) => { const k = code + '/' + app; S.db[k] = { rev: ((S.db[k] || {}).rev || 0) + 1, data: zlib.deflateSync(JSON.stringify(x)).toString('base64url') }; };
