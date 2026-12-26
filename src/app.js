@@ -6,6 +6,7 @@ const ICON = {
   back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
   list: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16M4 12h16M4 17.5h11"/></svg>',
   cloud: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18.5h10a4 4 0 0 0 .6-7.95A6 6 0 0 0 6.1 9.6 4.5 4.5 0 0 0 7 18.5z"/></svg>',
+  go: '<svg class="go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
   x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg>',
   aa: '<span class="aa" aria-hidden="true">А<small>а</small></span>'
 };
@@ -95,10 +96,11 @@ function go(view, o) {
   leave();
   const was = UI.view, book = UI.book;
   Object.assign(UI, { hold: null }, o, { view });
+  if (view === 'home') SHELF = null; // порядок книг меняется только здесь: при открытии полки
   if (!fits(UI)) UI.view = UI.book ? 'book' : 'home';
   AT = null;
   draw();
-  window.scrollTo({ top: 0, behavior: 'instant' });
+  window.scrollTo({ top: UI.view === 'home' && HOME && HOME.key === JSON.stringify(SHELF) ? HOME.y : 0, behavior: 'instant' });
   // ушли с вопроса — можно взять то, что пришло из облака
   if (was === 'q' && view !== 'q' && BOOK[book].quiz.cloud) BOOK[book].quiz.cloud.sync({});
 }
@@ -130,44 +132,67 @@ function offerHide() { const e = $('.offer'); if (e) e.remove(); }
 // ---------- полка ----------
 const thesesIn = (R) => R.CH.reduce((s, c) => s + c.items.filter((x) => x.k === 't').length, 0);
 const shareOf = (R) => R.CH.reduce((s, c) => s + R.share(c), 0) / R.CH.length;
+// Полка: начатые — карточками (первой та, что открывали последней), за ними прочитанные — строками; остальные — строками по номеру.
+// Начатая — открыт хоть один тезис или есть ответ в тесте, в любом пересказе. Прочитанная — все начатые пересказы до конца, и тест не брошен.
+// SHELF — кто где стоит; пока полка на экране, не меняется, даже если из облака пришло новое. HOME — место на полке, откуда ушли.
+let SHELF = null, HOME = null;
+const begun = (id) => BOOK[id].all.some((x) => x.read.started() || x.quiz.going() || x.quiz.fin());
+const readUp = (id) => { const l = BOOK[id].all, on = l.filter((x) => x.read.started()); return on.length > 0 && on.every((x) => x.read.count() === x.read.CH.length) && !l.some((x) => x.quiz.going()); };
+// когда книгу трогали последний раз, секунды: время тезисов и ответов, места чтения, ответов теста
+const touched = (id) => BOOK[id].all.reduce((m, x) => {
+  const p = store.get(x.key + 'pos', null), q = x.quiz.st;
+  return Math.max(m, ...Object.values(x.read.S().t).map(isTime), isObj(p) ? isTime(p.t) : 0, q ? isTime(q.id / 1000) + Math.max(0, ...Object.values(q.at || {}).map(isTime)) : 0);
+}, 0);
+function shelfNow() {
+  const last = store.get('book', null), t = {}, on = BOOKS.map((b) => b.id).filter(begun);
+  for (const id of on) t[id] = id === last ? Infinity : touched(id);
+  on.sort((x, y) => (t[x] === t[y] ? 0 : t[y] > t[x] ? 1 : -1));
+  return { on: on.filter((id) => !readUp(id)), done: on.filter(readUp), rest: BOOKS.map((b) => b.id).filter((id) => !on.includes(id)) };
+}
+const rowsHtml = (ids, done) => (ids.length ? `<div class="card list">${ids.map((id) => {
+  const b = BOOK[id].b;
+  return `<button type="button" class="row bk" data-a="book" data-book="${id}"><span><small>${esc(b.author)}</small><b>${esc(b.title)}</b>${done ? '<small class="ok">прочитано</small>' : ''}</span>${ICON.go}</button>`;
+}).join('')}</div>` : '');
 function versCard(b) { // книга в нескольких пересказах
   const X = BOOK[b.id], on = X.all.filter((x) => x.read.started() || x.quiz.going() || x.quiz.fin()), num = X.all.map((x) => thesesIn(x.read));
   const line = (x) => {
     const n = x.read.count(), all = x.read.CH.length, Z = x.quiz, t = [];
     if (x.read.started()) t.push(n === all ? 'прочитано целиком' : `${plural(n, 'прочитана', 'прочитано', 'прочитано')} ${n}&nbsp;${plural(n, 'глава', 'главы', 'глав')} из&nbsp;${all}`);
-    if (Z.going()) t.push(`тест ${of(Z.count(Z.st), Z.st.list.length)}`);
+    if (Z.going()) t.push(`тест&nbsp;${of(Z.count(Z.st), Z.st.list.length)}`);
     else if (Z.fin()) t.push(`тест: верно ${of(Z.st.list.length - Z.wrong().length, Z.st.list.length)}`);
     return `${esc(x.b.name)}: ${t.join(' · ')}`;
   };
   return `<article class="card book" data-book="${b.id}"><div class="spine"></div><div class="book-in">
-    <span class="kicker">${esc(b.author)}</span><h2>${esc(b.title)}</h2>
+    <span class="kicker">${esc(b.author)}</span><h3>${esc(b.title)}</h3>
     <p class="muted sm">${num.length}&nbsp;${plural(num.length, 'пересказ', 'пересказа', 'пересказов')}: ${num.slice(0, -1).join(', ')} и&nbsp;${num[num.length - 1]}&nbsp;тезисов</p>
     ${on.length ? `<div class="prog"><i style="width:${(shareOf(X.read) * 100).toFixed(1)}%"></i></div><p class="ver-s">${on.map(line).join('<br>')}</p>` : ''}
     <div class="stack">${on.length ? btn('cont', `<span>${!X.read.started() ? 'Начать читать' : X.read.count() === X.read.CH.length ? 'Перечитать' : 'Продолжить чтение'}<span class="next-k">${esc(X.b.name)}</span></span>`, 'wide', ` data-book="${b.id}"`) : ''}
     ${btn('book', on.length ? 'Пересказы, главы и тест' : 'Выбрать пересказ', on.length ? 'wide sec' : 'wide', ` data-book="${b.id}"`)}</div></div></article>`;
 }
+function bookCard(b) {
+  if (b.vers) return versCard(b);
+  const { read: R, quiz: Z } = BOOK[b.id], n = R.count(), all = R.CH.length;
+  const nt = thesesIn(R), share = shareOf(R);
+  const line = [];
+  if (R.started()) line.push(n === all ? 'Прочитано целиком' : `${plural(n, 'Прочитана', 'Прочитано', 'Прочитано')} ${n}&nbsp;${plural(n, 'глава', 'главы', 'глав')} из&nbsp;${all}`);
+  if (Z.going()) line.push(`тест&nbsp;${of(Z.count(Z.st), Z.st.list.length)}`);
+  else if (Z.fin()) line.push(`тест: верно ${of(Z.st.list.length - Z.wrong().length, Z.st.list.length)}`);
+  return `<article class="card book" data-book="${b.id}"><div class="spine"></div><div class="book-in">
+    <span class="kicker">${esc(b.author)}</span><h3>${esc(b.title)}</h3>
+    <p class="muted sm">${nt}&nbsp;${plural(nt, 'тезис', 'тезиса', 'тезисов')}${Z.N ? ` · ${Z.N}&nbsp;${plural(Z.N, 'вопрос', 'вопроса', 'вопросов')}` : ''}</p>
+    ${line.length ? `<div class="prog"><i style="width:${(share * 100).toFixed(1)}%"></i></div><p class="ver-s">${line.join(' · ')}</p>` : ''}
+    <div class="stack">${btn('cont', !R.started() ? 'Начать читать' : n === all ? 'Перечитать' : 'Продолжить чтение', 'wide', ` data-book="${b.id}"`)}
+    ${btn('book', Z.N ? 'Главы и тест' : 'Главы', 'wide sec', ` data-book="${b.id}"`)}</div></div></article>`;
+}
 function viewHome() {
-  const cards = BOOKS.map((b) => {
-    if (b.vers) return versCard(b);
-    const { read: R, quiz: Z } = BOOK[b.id], n = R.count(), all = R.CH.length;
-    const nt = thesesIn(R), share = shareOf(R);
-    const line = [];
-    if (R.started()) line.push(n === all ? 'Прочитано целиком' : `${plural(n, 'Прочитана', 'Прочитано', 'Прочитано')} ${n}&nbsp;${plural(n, 'глава', 'главы', 'глав')} из&nbsp;${all}`);
-    if (Z.going()) line.push(`тест ${of(Z.count(Z.st), Z.st.list.length)}`);
-    else if (Z.fin()) line.push(`тест: верно ${of(Z.st.list.length - Z.wrong().length, Z.st.list.length)}`);
-    return `<article class="card book" data-book="${b.id}"><div class="spine"></div><div class="book-in">
-      <span class="kicker">${esc(b.author)}</span><h2>${esc(b.title)}</h2>
-      <p class="muted sm">${nt}&nbsp;${plural(nt, 'тезис', 'тезиса', 'тезисов')}${Z.N ? ` · ${Z.N}&nbsp;${plural(Z.N, 'вопрос', 'вопроса', 'вопросов')}` : ''}</p>
-      ${line.length ? `<div class="prog"><i style="width:${(share * 100).toFixed(1)}%"></i></div><p class="ver-s">${line.join(' · ')}</p>` : ''}
-      <div class="stack">${btn('cont', !R.started() ? 'Начать читать' : n === all ? 'Перечитать' : 'Продолжить чтение', 'wide', ` data-book="${b.id}"`)}
-      ${btn('book', Z.N ? 'Главы и тест' : 'Главы', 'wide sec', ` data-book="${b.id}"`)}</div></div></article>`;
-  }).join('');
-  app.innerHTML = `<div class="wrap"><header class="hero"><div class="hero-top"><span class="kicker">Полка</span>
-      <button type="button" class="ic" data-a="settings" aria-label="Настройки">${ICON.aa}</button></div>
-      <h1>Литература</h1><p class="sub">Книги в&nbsp;тезисах и&nbsp;тесты к&nbsp;ним.</p></header>
+  const { on, done, rest } = SHELF = SHELF || shelfNow();
+  const part = (id, name, html) => (html ? `<section class="shelf" aria-labelledby="${id}"><h2 class="shelf-h" id="${id}">${name}</h2>${html}</section>` : '');
+  app.innerHTML = `<div class="wrap"><header class="hero"><div class="hero-top"><h1>Литература</h1>
+      <button type="button" class="ic" data-a="settings" aria-label="Настройки">${ICON.aa}</button></div><p class="sub">Выберите книгу</p></header>
     <div id="cl-note" role="status"></div>
     ${BOOKS.map((b) => choiceHtml(BOOK[b.id])).join('')}
-    <section class="shelf">${cards}</section>
+    ${part('sh-on', 'Читаете', on.map((id) => bookCard(BOOKS.find((b) => b.id === id))).join('') + rowsHtml(done, true))}
+    ${part('sh-all', 'Все книги', rowsHtml(rest))}
     ${CLOUDS.length && !CLOUD.on() ? '<section class="card cl" id="cl"></section>' : ''}
     <p class="foot">Версия ${esc(VERSION)} · <button type="button" class="btn ghost" data-a="checkupd">проверить обновление</button></p></div>`;
   cloudNote();
@@ -181,6 +206,7 @@ function cloudNote() { // тихая строка на полке
 function cloudIn() { // вошли с полки: сказать, где теперь код, и плавно убрать карточку
   toast('Готово, прогресс сохраняется. Личный код теперь в настройках', 5000);
   const e = $('#cl');
+  SHELF = null; // книги с других устройств — сразу на свои места: человек сам только что вошёл
   if (!e || still()) { redraw(); return; }
   if (e.contains(document.activeElement)) document.activeElement.blur(); // убрать клавиатуру
   e.inert = true;
@@ -520,7 +546,10 @@ function savePos() {
   store.set(K, { ch: UI.ch, at: takePlace(), k, t: Math.max(nowS(), ((was && was.t) || 0) + 1) });
   x.moved();
 }
-function leave() { clearTimeout(posTm); savePos(); }
+function leave() {
+  clearTimeout(posTm); savePos();
+  if (UI.view === 'home') HOME = { y: Math.round(window.scrollY), key: JSON.stringify(SHELF) };
+}
 function posLater() {
   clearTimeout(posTm);
   posTm = setTimeout(() => {
@@ -730,5 +759,8 @@ window.appScreen = {
     const ok = place(); seeNow(); return ok;
   }
 };
-document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') savePos(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') savePos();
+  else if (UI.view === 'home' && !UI.sheet && !$('#cl input:focus')) { SHELF = null; redraw(); } // вернулись в приложение — полку открыли заново
+});
 CLOUD.start();

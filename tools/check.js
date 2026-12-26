@@ -345,21 +345,25 @@ const ok = (cond, what) => { console.log((cond ? '  ✓ ' : '  ✗ ') + what); i
   // без интернета — чтение; appScreen и appBusy здесь настоящие
   const real = await browser.newContext({ viewport: { width: 393, height: 852 } }); await real.addInitScript(() => { window.__NOSPLASH = window.__NOECHO = true; });
   put('/real/', 1); let rp = await open(real, '/real/'); down = true; await real.setOffline(true); await rp.close(); rp = await real.newPage(); await rp.goto(origin + '/real/');
-  const opened = []; for (const f of names) { const id = f.split('.')[0]; await rp.locator(`.btn[data-book="${id}"]`).first().click(); if (await rp.evaluate(() => window.__app.UI.view) === 'book') await rp.locator('[data-a="cont"]').click(); if (await rp.waitForSelector('.th', { timeout: 4000 }).then(() => true, () => false)) opened.push(id); while (await rp.evaluate(() => window.__app.UI.view) !== 'home') await rp.locator('[data-a="back"]').first().click(); }
+  const opened = []; for (const f of names) { const id = f.split('.')[0]; await rp.locator(`[data-a][data-book="${id}"]`).first().click(); if (await rp.evaluate(() => window.__app.UI.view) === 'book') await rp.locator('[data-a="cont"]').click(); if (await rp.waitForSelector('.th', { timeout: 4000 }).then(() => true, () => false)) opened.push(id); while (await rp.evaluate(() => window.__app.UI.view) !== 'home') await rp.locator('[data-a="back"]').first().click(); }
   ok(opened.length === names.length, `без интернета открываются все книги (${opened.length} из ${names.length})`);
-  // с версии 3 (тексты внутри страницы) — на новую: экран и место прежние
+  // с версии 3 (тексты внутри страницы) и с версии 6 (прежняя полка) — на новую: экран и место прежние
   down = false; await real.setOffline(false); await real.close();
-  const v3 = git('show', '453aca1:index.html'), v3sw = git('show', '453aca1:sw.js');
-  if (!v3 || !v3sw) console.log('  – версии 3 нет в истории git: переход с неё не проверен');
+  for (const [ver, at] of [[3, '453aca1'], [6, '2c03428']]) {
+  const old = git('show', at + ':index.html'), oldSw = git('show', at + ':sw.js'), dir = `/v${ver}/`;
+  if (!old || !oldSw) console.log(`  – версии ${ver} нет в истории git: переход с неё не проверен`);
   else {
     const c3 = await browser.newContext({ viewport: { width: 393, height: 852 } }); await c3.addInitScript(() => { window.__NOSPLASH = window.__NOECHO = true; });
-    put('/v3/', 1); site.set('/v3/', v3.replace(RX_META, (_, a) => a + V(1))); site.set('/v3/sw.js', v3sw.replace(RX_BUILD, (_, a) => a + V(1)));
-    const p = await open(c3, '/v3/'); await p.locator('[data-a="book"][data-book="oblomov"]').click(); await p.locator('[data-a="ver"][data-ver="full"]').click(); await p.locator('[data-a="ch"]').nth(1).click();
+    put(dir, 1); for (const f of (git('ls-tree', '--name-only', at, 'books-data/') || '').split('\n').filter(Boolean)) if (!site.has(dir + f)) site.set(dir + f, git('show', at + ':' + f)); site.set(dir, old.replace(RX_META, (_, a) => a + V(1))); site.set(dir + 'sw.js', oldSw.replace(RX_BUILD, (_, a) => a + V(1)));
+    const p = await open(c3, dir); await p.locator('[data-a="book"][data-book="oblomov"]').click(); await p.locator('[data-a="ver"][data-ver="full"]').click(); await p.locator('[data-a="ch"]').nth(1).click();
     while (await p.locator('.feed .opt:not([disabled]), [data-a="more"]:not([disabled])').count()) await p.locator('.feed .opt:not([disabled]), [data-a="more"]:not([disabled])').first().click();
     await p.evaluate(() => { const e = document.querySelectorAll('.th')[12]; window.scrollTo(0, e.getBoundingClientRect().top + scrollY - 40); }); await p.waitForTimeout(500);
     const all = () => p.evaluate(() => JSON.stringify([window.__app.UI.ch, window.__app.UI.view, Object.entries(localStorage).filter(([k]) => /:b:/.test(k) && !/:pos$/.test(k)).sort()])), was = await all(), y = await p.evaluate(() => scrollY);
-    put('/v3/', 2); await check(p); await till(p, 'found', V(2)); await vis(p, 'hidden'); const on = await till(p, 'build', V(2)); await p.waitForSelector('.th', { timeout: 4000 }).catch(() => {}); await p.waitForTimeout(200);
-    ok(on && await all() === was && Math.abs(await p.evaluate(() => scrollY) - y) < 3, 'с версии 3 — на новую: та же глава, то же место, прогресс до знака'); await c3.close();
+    put(dir, 2); await check(p); await till(p, 'found', V(2)); await vis(p, 'hidden'); const on = await till(p, 'build', V(2)); await p.waitForSelector('.th', { timeout: 4000 }).catch(() => {}); await p.waitForTimeout(200);
+    ok(on && await all() === was && Math.abs(await p.evaluate(() => scrollY) - y) < 3, `с версии ${ver} — на новую: та же глава, то же место, прогресс до знака`);
+    while (await p.evaluate(() => window.__app.UI.view) !== 'home') await p.locator('[data-a="back"]').first().click();
+    ok(await p.locator('.book[data-book="oblomov"]').count() === 1 && await p.locator('.book').count() === 1, 'эта книга — на полке в «Читаете»'); await c3.close();
+  }
   }
 
   console.log('Без интернета:');

@@ -81,4 +81,4 @@ if (UPD_ON) {
 
 // для проверок (tools/)
 window.__upd = { get build() { return BUILD; }, get on() { return UPD_ON; }, get found() { return updNew; }, check: updCheck, busy: isBusy };
-window.__app = { UI, BOOK, BOOKS, CLOUD, CLOUDS, TEXT, splash, store };
+window.__app = { UI, BOOK, BOOKS, CLOUD, CLOUDS, TEXT, splash, store, refresh };

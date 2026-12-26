@@ -1,6 +1,6 @@
 // Проверка самого приложения: все экраны на iPhone, iPad и компьютере в обеих темах; книга от начала до конца;
 // вопросы после глав, ошибка → глава, общий тест, место чтения, заставка, окна; тексты книг: медленная связь, нет связи, пропавший файл.
-// Запуск: node tools/app-check.js        — всё; only=view | read | test | misc | add | vers | versview | texts | step — часть (части можно запускать одновременно)
+// Запуск: node tools/app-check.js        — всё; only=view | read | test | misc | add | vers | versview | texts | step | shelf — часть (части можно запускать одновременно)
 // Снимки — в .work/app/
 const { chromium } = require('playwright');
 const { spawnSync } = require('child_process');
@@ -8,7 +8,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const ROOT = path.resolve(__dirname, '..'), OUT = path.join(ROOT, '.work', 'app');
-const only = ((process.argv.find((a) => a.startsWith('only=')) || '').slice(5) || 'view,read,test,misc,add,vers,versview,texts,step').split(',');
+const only = ((process.argv.find((a) => a.startsWith('only=')) || '').slice(5) || 'view,read,test,misc,add,vers,versview,texts,step,shelf').split(',');
 const ONEB = (process.argv.find((a) => a.startsWith('book=')) || '').slice(5); // для vers: только эта книга
 let fails = 0;
 const ok = (c, what) => { console.log((c ? '  ✓ ' : '  ✗ ') + what); if (!c) fails++; };
@@ -38,7 +38,11 @@ const server = http.createServer((q, r) => {
     // остальным проверкам текст книг нужен сразу; как он загружается — часть texts (raw)
     p.texts = () => p.evaluate(async () => { const T = window.__app.TEXT; await Promise.all(window.__app.BOOKS.map((b) => T.need(b.id))); });
     if (!o.raw) { await p.texts(); const re = p.reload.bind(p); p.reload = async () => { await re(); await p.texts(); }; }
-    p.act = (a, more = '') => p.locator(`[data-a="${a}"]${more}`).first().click();
+    // «Продолжить» на полке есть только у начатых книг: у остальных — через страницу книги
+    p.act = async (a, more = '') => {
+      if (a === 'cont' && !await p.locator(`[data-a="cont"]${more}`).count()) { await p.locator(`[data-a="book"]${more}`).first().click(); more = ''; }
+      await p.locator(`[data-a="${a}"]${more}`).first().click();
+    };
     p.text = (s) => p.evaluate((q) => { const e = document.querySelector(q); return e && e.textContent.replace(/\s+/g, ' ').trim(); }, s);
     // нажимать «Дальше», пока не появится вопрос или не кончится глава; по одному нажатию — часть step
     p.more = () => p.evaluate(() => { for (let k = 0; k < 999; k++) { const b = document.querySelector('[data-a="more"]:not([disabled])'); if (!b) return; b.click(); } });
@@ -117,7 +121,7 @@ const server = http.createServer((q, r) => {
     ok(!bad.length, 'главы, кнопки, счёт' + (bad.length ? ' — ' + bad.slice(0, 5).join('; ') : ''));
     ok(theses === 129 && self === 27 && chq === 100, `показаны все тезисы (${theses}), «Проверь себя» (${self}) и вопросы после глав (${chq})`);
     await p.act('tab'); await p.act('back');
-    ok((await p.text('.ver-s')) === 'Прочитано целиком', 'на полке — «Прочитано целиком», общий тест не тронут');
+    ok(/прочитано$/.test(await p.text('.bk[data-book="nekrasov"]')) && !(await p.locator('.book').count()), 'на полке — строкой с пометкой «прочитано», общий тест не тронут');
     await p.act('book'); await p.act('ch', '[data-ch="c0"]'); await p.locator('[data-a="cq"][data-list="bad"]').click();
     const n0 = wrong.filter((k) => B.test[k].ch === 'c0').length;
     ok((await p.text('.bar-t span')) === `вопрос 1 из ${n0}`, 'повторить ошибки главы — только ошибки');
@@ -331,6 +335,7 @@ const server = http.createServer((q, r) => {
     const card = (p) => p.waitForSelector('[data-a="again"]', { timeout: 5000 }).then(() => true, () => false);
     const topOf = (p) => p.evaluate(() => { const b = document.querySelector('.bar').getBoundingClientRect().bottom, e = [...document.querySelectorAll('.th')].find((x) => x.getBoundingClientRect().bottom > b); return e && e.id; });
     const bone = await open({ raw: 1, before: slow('net') });
+    await bone.evaluate(() => { const R = window.__app.BOOK.oblomov.vers.mid.read; R.more(R.CH[0]); document.dispatchEvent(new Event('visibilitychange')); });
     ok(await bone.evaluate(() => window.__app.BOOKS.every((b) => (b.vers || [b]).every((v) => v.chapters.every((c) => c.items.every((x) => !x.text)) && v.test.every((q) => !q.text)))) && (await bone.text('#app')).includes('3 пересказа: 76, 169 и 501'), 'без текстов полка на месте, числа верные');
     for (const x of await look(bone)) ok(false, x); await bone.done();
 
@@ -412,6 +417,69 @@ const server = http.createServer((q, r) => {
     p = await open(); await p.evaluate(() => { const c = window.__app.BOOKS[0].chapters[0], q = c.items.findIndex((x) => x.k === 'q'); window.__app.store.set('b:nekrasov:read', { rev: { c0: q + 1 }, ans: {}, t: { c0: 1 } }); window.__q = q; }); const q = await p.evaluate(() => window.__q); await p.reload(); await p.act('cont'); z = await st(p); ok(z.n === q + 1 && z.shown === q + 1 && !z.on, 'кусок, открытый в прежней версии, остаётся открытым'); await p.done();
   }
 
+  if (only.includes('shelf')) {
+    console.log('Полка: кто где стоит:');
+    // запись прогресса: r — главы целиком (сколько первых; true — все), t — время, quiz — [вопросов, отвечено, закончен]
+    const seed = (p, list, last) => p.evaluate(([l, b]) => {
+      const A = window.__app;
+      for (const { k, v, r = 0, t = 1798000000, quiz } of l) {
+        const x = v ? A.BOOK[k].vers[v] : A.BOOK[k], S = { rev: {}, ans: {}, t: {}, ord: {}, fix: {} };
+        x.read.CH.slice(0, r === true ? 999 : r).forEach((c) => { S.rev[c.id] = c.items.length; S.t[c.id] = t; for (const i of c.items) if (i.k === 'q') { S.ans[i.id] = 0; S.t[i.id] = t; } });
+        if (r) A.store.set(x.key + 'read', S);
+        if (quiz) A.store.set(x.key + 'quiz', { id: t * 1000, list: [...Array(quiz[0]).keys()], i: 0, ord: {}, ans: Object.fromEntries([...Array(quiz[1]).keys()].map((n) => [n, 0])), at: {}, done: !!quiz[2] });
+      }
+      if (b) A.store.set('book', b);
+    }, [list, last]);
+    const shelf = (p) => p.evaluate(() => ({ h: [...document.querySelectorAll('.shelf-h')].map((e) => e.textContent), on: [...document.querySelectorAll('.book')].map((e) => e.dataset.book), done: [...document.querySelectorAll('.bk')].filter((e) => e.querySelector('.ok')).map((e) => e.dataset.book), rest: [...document.querySelectorAll('.bk')].filter((e) => !e.querySelector('.ok')).map((e) => e.dataset.book) }));
+    let p = await open(); const ALL = await p.evaluate(() => window.__app.BOOKS.map((b) => b.id)), not = (...l) => ALL.filter((x) => !l.includes(x)); await p.done();
+    const V = 'chto-delat', cases = {
+      'нет начатых': [[], null, { h: ['Все книги'], on: [], done: [], rest: ALL }],
+      'начата одна': [[{ k: 'oblomov', v: 'mid', r: 2 }], 'oblomov', { h: ['Читаете', 'Все книги'], on: ['oblomov'], done: [], rest: not('oblomov') }],
+      'три в разных пересказах': [[{ k: 'oblomov', v: 'full', r: 1, t: 1798000300 }, { k: V, v: 'short', r: 1, t: 1798000200 }, { k: 'nekrasov', r: 3, t: 1798000100, quiz: [100, 5] }], V, { h: ['Читаете', 'Все книги'], on: [V, 'oblomov', 'nekrasov'], done: [], rest: not(V, 'oblomov', 'nekrasov') }],
+      'одна прочитана целиком': [[{ k: 'levsha', v: 'short', r: true, t: 1798000900, quiz: [3, 3, 1] }, { k: 'groza', v: 'mid', r: 1 }], 'levsha', { h: ['Читаете', 'Все книги'], on: ['groza'], done: ['levsha'], rest: not('levsha', 'groza') }],
+      'начаты все': [ALL.map((k, n) => ({ k, v: k === 'nekrasov' ? '' : 'short', r: n % 5 === 4 ? true : 1, t: 1798000000 + n })), ALL[0], { h: ['Читаете'], on: [ALL[0], ...ALL.filter((_, n) => n && n % 5 !== 4).reverse()], done: ALL.filter((_, n) => n % 5 === 4).reverse(), rest: [] }]
+    };
+    for (const [name, [list, last, want]] of Object.entries(cases)) {
+      p = await open(); await seed(p, list, last); await p.reload(); const got = await shelf(p);
+      ok(eq(got, want), name + (eq(got, want) ? '' : ' — ' + JSON.stringify(got))); await p.done();
+    }
+    p = await open(); await seed(p, [{ k: 'levsha', v: 'short', r: true }, { k: 'levsha', v: 'full', r: 1 }, { k: 'groza', v: 'short', r: true, quiz: [5, 2] }, { k: 'ionych', v: 'short', quiz: [3, 3, 1] }]); await p.reload(); let got = await shelf(p);
+    ok(eq([...got.on].sort(), ['groza', 'ionych', 'levsha']) && !got.done.length, 'дочитан один пересказ из двух, брошен тест или был только тест — книга ещё карточкой'); await p.done();
+
+    // порядок и место: меняются только при открытии полки
+    p = await open({ h: 600 }); await seed(p, [{ k: 'oblomov', v: 'mid', r: 2, t: 1798000900 }, { k: V, v: 'short', r: 1 }], 'oblomov'); await p.reload();
+    await p.evaluate(() => window.scrollTo(0, 700)); const y = await p.evaluate(() => scrollY); await p.evaluate(() => document.querySelector('.bk[data-book="groza"]').click()); await p.act('back');
+    ok(y > 500 && await p.evaluate(() => scrollY) === y, 'заглянули в книгу и вернулись — полка на том же месте'); const was = await shelf(p);
+    await p.evaluate(() => { const A = window.__app, R = A.BOOK.groza.vers.short.read; R.more(R.CH[0]); A.refresh(); });
+    ok(eq(await shelf(p), was) && await p.evaluate(() => scrollY) === y, 'пришло новое, а полка на экране — книги не двигаются'); await p.evaluate(() => document.querySelector('.bk[data-book="ionych"]').click()); await p.act('back'); got = await shelf(p);
+    ok(eq([...got.on].sort(), ['chto-delat', 'groza', 'oblomov']) && await p.evaluate(() => scrollY) === 0, 'открыли полку снова — книга в «Читаете»');
+    await p.act('cont', '[data-book="chto-delat"]'); await p.act('back'); await p.act('back'); ok((await shelf(p)).on[0] === V, 'продолжили другую — она стала первой');
+    await p.evaluate(() => { const R = window.__app.BOOK.levsha.vers.short.read; R.more(R.CH[0]); document.dispatchEvent(new Event('visibilitychange')); }); ok((await shelf(p)).on.includes('levsha'), 'свернули и вернулись в приложение — порядок новый'); await p.done();
+
+    // с клавиатуры
+    p = await open(); const seen = []; for (let k = 0; k < 40 && seen.length < ALL.length; k++) { await p.keyboard.press('Tab'); const id = await p.evaluate(() => document.activeElement.matches('.bk') ? document.activeElement.dataset.book : ''); if (id) seen.push(id); }
+    ok(eq(seen, ALL), 'Tab проходит по строкам по порядку'); await p.keyboard.press('Enter'); const u = await p.ui(); ok(u.view === 'book' && u.book === ALL[ALL.length - 1], 'Enter открывает книгу'); await p.done();
+
+    // вид: размеры текста, ширины, темы
+    const high = {};
+    await Promise.all([[320, 568], [393, 852], [744, 1133], [1440, 900]].map(async ([w, h]) => {
+      const bad = []; for (const scheme of ['light', 'dark']) for (const [n, [name, [list, last]]] of Object.entries(cases).entries()) {
+        const q = await open({ w, h, scheme }); await seed(q, list, last); await q.reload();
+        for (const size of [0, 1, 2]) {
+          await q.evaluate((s) => { document.documentElement.dataset.size = s; }, size);
+          for (const x of await look(q)) bad.push(`${name}, ${size}: ${x}`);
+          const e = await q.evaluate(() => { const l = [...document.querySelectorAll('.bk')].map((b) => { const r = b.getBoundingClientRect(), g = b.querySelector('.go').getBoundingClientRect(), t = b.querySelector('b').getBoundingClientRect(); return { h: r.height, right: Math.round(r.right - g.right), mid: Math.abs((g.top + g.bottom) / 2 - (r.top + r.bottom) / 2), w: g.width, gap: g.left - t.right }; }); return l.filter((x) => x.h < 56 || x.right !== l[0].right || x.mid > 1.5 || x.w !== 20 || x.gap < 0); });
+          if (e.length) bad.push(`${name}, ${size}: строка или стрелка ${JSON.stringify(e[0])}`);
+          if (size === 1 && scheme === 'light') high[w] = [...(high[w] || []), await q.evaluate(() => document.documentElement.scrollHeight)];
+          await q.screenshot({ path: path.join(OUT, `polka-${w}-${scheme}-${n}-${size}.png`), fullPage: true });
+        }
+        await q.done();
+      }
+      ok(!bad.length, `ширина ${w}: пять полок, две темы, три размера текста` + (bad.length ? ' — ' + [...new Set(bad)].slice(0, 5).join('; ') : ''));
+    }));
+    console.log('   высота полки (' + Object.keys(cases).join(' / ') + '): ' + Object.entries(high).map(([w, l]) => `${w} px — ${l.join(' / ')}`).join('; '));
+  }
+
   if (only.includes('add')) {
     console.log('Вторая книга — только тексты (docs/primer):');
     fs.rmSync(TWO, { recursive: true, force: true }); fs.mkdirSync(TWO, { recursive: true });
@@ -420,13 +488,13 @@ const server = http.createServer((q, r) => {
     const build = () => { const x = spawnSync('python3', [path.join(__dirname, 'build.py'), '--books=' + books, '--out=' + out], { encoding: 'utf8' }); return [x.status, x.stdout]; };
     ok(build()[0] === 0, 'сборка прошла');
     const p = await open({ two: 1 }), n = await p.evaluate(() => window.__app.BOOKS.findIndex((b) => b.id === 'kolobok'));
-    ok(n > 0 && await p.locator('.book').count() === await p.evaluate(() => window.__app.BOOKS.length), 'на полке — обе книги');
+    ok(n > 0 && await p.locator('.book, .bk').count() === await p.evaluate(() => window.__app.BOOKS.length), 'на полке — обе книги');
     await p.act('cont', '[data-book="kolobok"]'); await p.pick(1); await p.more(); await p.act('cq'); await p.pick(3); await p.act('peek');
     ok(await p.locator('#t1.mark').count() === 1, 'вопрос после главы и ссылка на тезис работают'); await p.act('back'); await p.act('cq-next'); await p.act('ch'); await p.more();
     ok(/Вопросы по главе/i.test(await p.text('#app')), 'глава без «Проверь себя» дочитана');
     await p.act('back'); await p.act('tab', '[data-tab="test"]'); await p.act('test-all'); await p.pick(0); await p.act('test-next'); await p.pick(0); await p.act('test-next');
     ok((await p.text('.score')) === '2 из 2', 'тест пройден'); await p.act('back'); await p.act('back'); await p.reload();
-    ok(/Прочитано целиком/.test(await p.text('[data-book="kolobok"]')) && !/Прочитан/.test(await p.text('[data-book="nekrasov"]')), 'прогресс у каждой книги свой');
+    ok(/прочитано/.test(await p.text('[data-book="kolobok"]')) && !/рочитан/.test(await p.text('[data-book="nekrasov"]')), 'прогресс у каждой книги свой');
     for (const x of await look(p)) ok(false, x); await p.screenshot({ path: path.join(OUT, 'two.png') }); await p.done();
     // пример в двух пересказах, без облака
     const v = await open({ two: 1 }); await v.act('book', '[data-book="repka"]'); await v.act('ver', '[data-ver="full"]'); await v.act('ch', '[data-ch="c0"]'); await v.pick(2); await v.more(); await v.pick(0); await v.more(); await v.act('ch');
