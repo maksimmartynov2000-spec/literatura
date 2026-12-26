@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2026-12-26·0ab00bb5">
+<meta name="app-build" content="2026-12-26·f9b9604b">
 <meta name="app-version" content="5">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
@@ -2283,13 +2283,18 @@ document.addEventListener('keydown', (e) => {
   else if (e.repeat && e.key === 'Enter' && e.target.closest('button')) e.preventDefault();
   else stepKey(e);
 });
-// пробел, Enter, стрелки вправо и вниз — «Дальше». Длинный тезис ещё не дочитан до низа экрана — пробел и «вниз» прокручивают, как обычно
+// пробел, Enter, стрелки вправо и вниз — «Дальше». Низ последнего пункта ещё не виден (перечитывают выше или тезис длинный) — пробел и «вниз» прокручивают, как обычно
 function stepKey(e) {
   const b = $('.step .btn');
   if (UI.view !== 'read' || UI.sheet || splash.on() || !b || b.disabled || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || ![' ', 'Enter', 'ArrowRight', 'ArrowDown'].includes(e.key)) return;
-  if (e.target.closest('button, input') && (e.key === ' ' || e.key === 'Enter')) return; // кнопка нажмётся сама
-  const r = $('.feed').lastElementChild.getBoundingClientRect();
-  if ((e.key === ' ' || e.key === 'ArrowDown') && r.top < lowEdge() && r.top <= barBottom() + 14 && r.bottom > lowEdge()) return;
+  const on = e.target.closest('button, input'), low = $('.feed').lastElementChild.getBoundingClientRect().bottom > lowEdge() + 1;
+  if (e.key === ' ' && on === b && low) { // «Дальше» нажимали мышью, и она осталась выбранной: пробел нажал бы её, а не прокрутил
+    e.preventDefault();
+    window.scrollBy({ top: (lowEdge() - barBottom()) * 0.85, behavior: still() ? 'instant' : 'smooth' });
+    return;
+  }
+  if (on && (e.key === ' ' || e.key === 'Enter')) return; // кнопка нажмётся сама
+  if ((e.key === ' ' || e.key === 'ArrowDown') && low) return;
   e.preventDefault();
   if (!e.repeat) stepOn();
 }
