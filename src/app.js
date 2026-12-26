@@ -191,8 +191,8 @@ function viewHome() {
       <button type="button" class="ic" data-a="settings" aria-label="Настройки">${ICON.aa}</button></div><p class="sub">Выберите книгу</p></header>
     <div id="cl-note" role="status"></div>
     ${BOOKS.map((b) => choiceHtml(BOOK[b.id])).join('')}
-    ${part('sh-on', 'Читаете', on.map((id) => bookCard(BOOKS.find((b) => b.id === id))).join('') + rowsHtml(done, true))}
-    ${part('sh-all', 'Все книги', rowsHtml(rest))}
+    ${part('sh-on', on.length ? 'Читаете' : 'Прочитали', on.map((id) => bookCard(BOOKS.find((b) => b.id === id))).join('') + rowsHtml(done, true))}
+    ${part('sh-all', on.length || done.length ? 'Другие книги' : 'Все книги', rowsHtml(rest))}
     ${CLOUDS.length && !CLOUD.on() ? '<section class="card cl" id="cl"></section>' : ''}
     <p class="foot">Версия ${esc(VERSION)} · <button type="button" class="btn ghost" data-a="checkupd">проверить обновление</button></p></div>`;
   cloudNote();

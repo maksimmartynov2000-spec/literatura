@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="app-build" content="2026-12-26·5ec9fa79">
+<meta name="app-build" content="2026-12-26·e4aa5b32">
 <meta name="app-version" content="7">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
@@ -1820,8 +1820,8 @@ function viewHome() {
       <button type="button" class="ic" data-a="settings" aria-label="Настройки">${ICON.aa}</button></div><p class="sub">Выберите книгу</p></header>
     <div id="cl-note" role="status"></div>
     ${BOOKS.map((b) => choiceHtml(BOOK[b.id])).join('')}
-    ${part('sh-on', 'Читаете', on.map((id) => bookCard(BOOKS.find((b) => b.id === id))).join('') + rowsHtml(done, true))}
-    ${part('sh-all', 'Все книги', rowsHtml(rest))}
+    ${part('sh-on', on.length ? 'Читаете' : 'Прочитали', on.map((id) => bookCard(BOOKS.find((b) => b.id === id))).join('') + rowsHtml(done, true))}
+    ${part('sh-all', on.length || done.length ? 'Другие книги' : 'Все книги', rowsHtml(rest))}
     ${CLOUDS.length && !CLOUD.on() ? '<section class="card cl" id="cl"></section>' : ''}
     <p class="foot">Версия ${esc(VERSION)} · <button type="button" class="btn ghost" data-a="checkupd">проверить обновление</button></p></div>`;
   cloudNote();

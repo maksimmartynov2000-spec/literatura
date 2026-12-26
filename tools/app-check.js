@@ -434,9 +434,10 @@ const server = http.createServer((q, r) => {
     let p = await open(); const ALL = await p.evaluate(() => window.__app.BOOKS.map((b) => b.id)), not = (...l) => ALL.filter((x) => !l.includes(x)); await p.done();
     const V = 'chto-delat', cases = {
       'нет начатых': [[], null, { h: ['Все книги'], on: [], done: [], rest: ALL }],
-      'начата одна': [[{ k: 'oblomov', v: 'mid', r: 2 }], 'oblomov', { h: ['Читаете', 'Все книги'], on: ['oblomov'], done: [], rest: not('oblomov') }],
-      'три в разных пересказах': [[{ k: 'oblomov', v: 'full', r: 1, t: 1798000300 }, { k: V, v: 'short', r: 1, t: 1798000200 }, { k: 'nekrasov', r: 3, t: 1798000100, quiz: [100, 5] }], V, { h: ['Читаете', 'Все книги'], on: [V, 'oblomov', 'nekrasov'], done: [], rest: not(V, 'oblomov', 'nekrasov') }],
-      'одна прочитана целиком': [[{ k: 'levsha', v: 'short', r: true, t: 1798000900, quiz: [3, 3, 1] }, { k: 'groza', v: 'mid', r: 1 }], 'levsha', { h: ['Читаете', 'Все книги'], on: ['groza'], done: ['levsha'], rest: not('levsha', 'groza') }],
+      'начата одна': [[{ k: 'oblomov', v: 'mid', r: 2 }], 'oblomov', { h: ['Читаете', 'Другие книги'], on: ['oblomov'], done: [], rest: not('oblomov') }],
+      'три в разных пересказах': [[{ k: 'oblomov', v: 'full', r: 1, t: 1798000300 }, { k: V, v: 'short', r: 1, t: 1798000200 }, { k: 'nekrasov', r: 3, t: 1798000100, quiz: [100, 5] }], V, { h: ['Читаете', 'Другие книги'], on: [V, 'oblomov', 'nekrasov'], done: [], rest: not(V, 'oblomov', 'nekrasov') }],
+      'одна прочитана целиком': [[{ k: 'levsha', v: 'short', r: true, t: 1798000900, quiz: [3, 3, 1] }, { k: 'groza', v: 'mid', r: 1 }], 'levsha', { h: ['Читаете', 'Другие книги'], on: ['groza'], done: ['levsha'], rest: not('levsha', 'groza') }],
+      'только прочитанная': [[{ k: 'levsha', v: 'short', r: true, t: 1798000900 }], 'levsha', { h: ['Прочитали', 'Другие книги'], on: [], done: ['levsha'], rest: not('levsha') }],
       'начаты все': [ALL.map((k, n) => ({ k, v: k === 'nekrasov' ? '' : 'short', r: n % 5 === 4 ? true : 1, t: 1798000000 + n })), ALL[0], { h: ['Читаете'], on: [ALL[0], ...ALL.filter((_, n) => n && n % 5 !== 4).reverse()], done: ALL.filter((_, n) => n % 5 === 4).reverse(), rest: [] }]
     };
     for (const [name, [list, last, want]] of Object.entries(cases)) {
