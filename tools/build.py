@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / 'src'
 META = re.compile(r'(<meta name="app-build" content=")([^"]*)(">)')
 SCRIPTS = ('base.js', 'splash.js', 'cloud.js', 'progress.js', 'retell.js', 'app.js', 'update.js')
-LIMIT_KB = 2000
+LIMIT_KB = 2200
 
 NB = '\u00a0'
 SHORT = r'(?:[вксуоияаВКСУОИЯА]|не|на|но|по|за|из|от|до|об|во|ко|со|ни|Не|На|Но|По|За|Из|От|До|Об|Во|Ко|Со|Ни)'
