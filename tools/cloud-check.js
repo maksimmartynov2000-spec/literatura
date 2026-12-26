@@ -21,7 +21,7 @@ let fails = 0;
 (async () => {
   await new Promise((a) => server.listen(0, '127.0.0.1', a));
   const org = `http://127.0.0.1:${server.address().port}`, br = await chromium.launch();
-  const srv = () => mock({ codes: [A, B], off: [OFF], apps: ['nkz', 'nkt', 'chd', 'oid', 'bsp', 'obl', 'ion', 'cvf', 'lvs', 'plt', 'grz', 'pin'], max: { nkz: 4000, nkt: 4000, chd: 10000, oid: 10000, bsp: 10000, obl: 10000, ion: 10000, cvf: 10000, lvs: 10000, plt: 10000, grz: 10000, pin: 10000 } });
+  const srv = () => mock({ codes: [A, B], off: [OFF], apps: ['nkz', 'nkt', 'chd', 'oid', 'bsp', 'obl', 'ion', 'cvf', 'lvs', 'plt', 'grz', 'pin', 'vim'], max: { nkz: 4000, nkt: 4000, chd: 10000, oid: 10000, bsp: 10000, obl: 10000, ion: 10000, cvf: 10000, lvs: 10000, plt: 10000, grz: 10000, pin: 10000, vim: 20000 } });
   const rec = (S, app, code = A) => { const d = S.db[code + '/' + app]; return d ? JSON.parse(zlib.inflateSync(Buffer.from(d.data, 'base64url')).toString()) : null; };
   // записать в облако так, как записало бы другое устройство; edit — поменять то, что там лежит
   const put = (S, app, x, code = A) => { const k = code + '/' + app; S.db[k] = { rev: ((S.db[k] || {}).rev || 0) + 1, data: zlib.deflateSync(JSON.stringify(x)).toString('base64url') }; };
@@ -368,9 +368,11 @@ let fails = 0;
       if (has('[data-a="fix"]')) { click('[data-a="fix"]'); while (has('.opt:not([disabled])')) { pick(true); click('[data-a="cq-next"]'); } click('[data-a="back"]'); }
       click('[data-a="tab"][data-tab="test"]'); click('[data-a="test-all"]'); while (window.__app.UI.view === 'q') { pick(Math.random() < 0.6); click('[data-a="test-next"]'); }
     }, [BK, v]);
-    await sync(p); const d = rec(S, REC), len = S.db[A + '/' + REC].data.length, x = await vGot(p, BK); console.log(`   ${REC} ${len} знаков из 10000`);
-    ok(VS.every((v, k) => eq([Object.values(x[v].r).reduce((s, y) => s + y, 0), Object.keys(x[v].a).length, Object.keys(x[v].q).length], want[k])) && Object.values(d.q).every((q) => q.done), 'пройдено всё: ' + JSON.stringify(want)); ok(len <= 9000, 'запись помещается с запасом');
-    const q = await D(S); await login(q); const y = await vGot(q, BK); ok(eq(only(x, 'r', 'a', 'f', 'q'), only(y, 'r', 'a', 'f', 'q')), 'чистое устройство получает всё'); await act(q, 'book', `[data-book="${BK}"]`); await shot(q, 'vse-proydeno-' + REC);
+    await sync(p); const d = rec(S, REC), len = S.db[A + '/' + REC].data.length, x = await vGot(p, BK); const lim = S.max[REC]; console.log(`   ${REC} ${len} знаков из ${lim}`);
+    ok(VS.every((v, k) => eq([Object.values(x[v].r).reduce((s, y) => s + y, 0), Object.keys(x[v].a).length, Object.keys(x[v].q).length], want[k])) && Object.values(d.q).every((q) => q.done), 'пройдено всё: ' + JSON.stringify(want)); ok(len <= lim * 0.9, 'запись помещается с запасом');
+    S.part = Math.ceil(len / 3); const n0 = S.log.length; // сервер отдаёт запись частями
+    const q = await D(S); await login(q); const y = await vGot(q, BK), ps = S.log.slice(n0).filter((l) => !l.write && l.app === REC && l.out === 'ok').map((l) => l.part);
+    ok([0, 1, 2].every((k) => ps.includes(k)) && eq(only(x, 'r', 'a', 'f', 'q'), only(y, 'r', 'a', 'f', 'q')), 'чистое устройство получает всё, запись прочитана тремя частями'); await act(q, 'book', `[data-book="${BK}"]`); await shot(q, 'vse-proydeno-' + REC);
     ok(eq(Object.keys(S.db).filter((k) => S.db[k]), [A + '/' + REC]) || Object.keys(S.db).every((k) => k === A + '/' + REC || !Object.keys((rec(S, k.split('/')[1]) || {}).r || {}).length), 'записи других книг не тронуты');
     ok(SHAPE.chd(d), 'вид записи прежний');
   });
