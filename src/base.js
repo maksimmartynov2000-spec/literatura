@@ -1,7 +1,8 @@
 'use strict';
 // ===================== «Литература»: общее =====================
-// BOOKS вставляется при сборке (tools/build.py) из папок books/:
-//   { id, author, title, about: [], parts: [{title, sub}], cloudRead, cloudTest, oldRead, oldTest,
+// BOOKS — скелет книг: вставляется при сборке (tools/build.py) из папок books/. Тексты — в отдельных файлах, их добавляет src/texts.js.
+// После загрузки текста книга выглядит так (до неё нет text, quote, why и discuss, а opts — пустые места нужной длины):
+//   { id, file: где тексты, author, title, about: [], parts: [{title, sub}], cloudRead, cloudTest, oldRead, oldTest,
 //     chapters: [{id, part, title, items: [{k: 't', n, text, quote} | {k: 'q', id, text, opts, good, why}]}],
 //     test: [{ch, th, text, opts, why}] — opts[0] верный, номер вопроса — место в списке,
 //     splash: [{src, v: [строки], art: [[вид, поворот, путь]]}], discuss: {глава: [вопросы к уроку]} }

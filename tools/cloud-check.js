@@ -1,23 +1,18 @@
-// Проверка облака на подставном сервере (tools/cloud-mock.js): вход, два устройства, прежние приложения рядом с новым в обе стороны,
+// Проверка облака на подставном сервере (tools/cloud-mock.js): вход, два устройства, записи прежних приложений,
 // случаи, где легко потерять прогресс, выбор теста, обрывы связи, размер полной записи, книга в пересказах, обновление с версии 1. Настоящий сервер не трогает, коды — вымышленные.
 //   node tools/cloud-check.js [only=2,5] [-v]     снимки — в .work/cloud/
-// Страницы прежних приложений берёт из их репозиториев (того же владельца) и кладёт в .work/old/; версии закреплены: с ними новое и должно уживаться.
+// Прежних приложений больше нет, но их записи — в облаке и в браузерах учеников. tools/old-apps.json — образцы, снятые с самих приложений 26.12.2026
+// (прогресс и код — вымышленные): что лежало в браузере и в облаке и что приложение при этом показывало. Образцы не менять и не удалять.
 const { chromium } = require('playwright');
 const { mock } = require('./cloud-mock.js');
 const { execFileSync } = require('child_process');
 const http = require('http'), fs = require('fs'), path = require('path'), zlib = require('zlib');
-const ROOT = path.resolve(__dirname, '..'), WORK = path.join(ROOT, '.work', 'cloud'), OLDD = path.join(ROOT, '.work', 'old');
+const ROOT = path.resolve(__dirname, '..'), WORK = path.join(ROOT, '.work', 'cloud');
 fs.mkdirSync(WORK, { recursive: true });
-const OLD = { read: ['edition-of-new-game', 'e307fbd'], test: ['komu-na-rusi-zhit-horosho', '33571e8'], chd: ['chto-delat', '8c73b11'] };
 const git = (...a) => execFileSync('git', a, { maxBuffer: 1e8, stdio: ['ignore', 'pipe', 'pipe'] });
-const oldPage = ([repo, rev]) => {
-  const d = path.join(OLDD, repo);
-  if (!fs.existsSync(d)) { fs.mkdirSync(OLDD, { recursive: true }); git('clone', '-q', String(git('-C', ROOT, 'remote', 'get-url', 'origin')).trim().replace(/[^/]+$/, repo), d + process.pid); try { fs.renameSync(d + process.pid, d); } catch (e) { fs.rmSync(d + process.pid, { recursive: true }); } } // части идут одновременно: кто первый скачал, того и копия
-  return git('-C', d, 'show', rev + ':index.html');
-};
-const PAGES = { '/lit/': fs.readFileSync(path.join(ROOT, 'index.html')), ['/' + OLD.read[0] + '/']: oldPage(OLD.read), ['/' + OLD.test[0] + '/']: oldPage(OLD.test), ['/' + OLD.chd[0] + '/']: oldPage(OLD.chd) };
-const ONE = git('-C', ROOT, 'show', '6b6f632:index.html'); // версия 1: с неё обновляются
-const server = http.createServer((q, r) => { const p = /[?&]one/.test(q.url) ? ONE : PAGES[q.url.split('?')[0]]; r.writeHead(p ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); r.end(p); });
+const OLD = JSON.parse(fs.readFileSync(path.join(__dirname, 'old-apps.json'), 'utf8')), PAGE = fs.readFileSync(path.join(ROOT, 'index.html'));
+let ONE = null; try { ONE = git('-C', ROOT, 'show', '6b6f632:index.html'); } catch (e) { /* история git не вся */ } // версия 1: с неё обновляются
+const server = http.createServer((q, r) => { const u = q.url.split('?')[0], f = u.startsWith('/lit/books-data/') && path.join(ROOT, u.slice(5)), p = /[?&]one/.test(q.url) ? ONE : u === '/lit/' ? PAGE : f && fs.existsSync(f) ? fs.readFileSync(f) : null; r.writeHead(p ? 200 : 404, { 'Content-Type': f ? 'application/json' : 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); r.end(p); });
 const A = 'TEST-2222', B = 'TEST-3333', OFF = 'TEST-4444', LIM = 3600, nap = (ms) => new Promise((r) => setTimeout(r, ms));
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 let fails = 0;
@@ -27,8 +22,21 @@ let fails = 0;
   const org = `http://127.0.0.1:${server.address().port}`, br = await chromium.launch();
   const srv = () => mock({ codes: [A, B], off: [OFF], apps: ['nkz', 'nkt', 'chd', 'oid', 'bsp', 'obl'], max: { nkz: 4000, nkt: 4000, chd: 10000, oid: 10000, bsp: 10000, obl: 10000 } });
   const rec = (S, app, code = A) => { const d = S.db[code + '/' + app]; return d ? JSON.parse(zlib.inflateSync(Buffer.from(d.data, 'base64url')).toString()) : null; };
-  // устройство; kind: new | read | test. ctx — открыть в том же браузере. skew — на сколько мс врут часы
-  const dev = async (S, kind = 'new', o = {}) => {
+  // записать в облако так, как записало бы другое устройство; edit — поменять то, что там лежит
+  const put = (S, app, x, code = A) => { const k = code + '/' + app; S.db[k] = { rev: ((S.db[k] || {}).rev || 0) + 1, data: zlib.deflateSync(JSON.stringify(x)).toString('base64url') }; };
+  const edit = (S, app, f) => { const d = rec(S, app); f(d); put(S, app, d); };
+  // вид записей: такими их писали и читали прежние приложения. Лишнее поле или другой тип — ошибка
+  const isI = (x, hi = 1e15) => Number.isInteger(x) && x >= 0 && x <= hi, all = (x, f) => !!x && typeof x === 'object' && Object.entries(x).every(([k, v]) => f(v, k)), keysIn = (x, ...k) => Object.keys(x).every((y) => k.includes(y));
+  const pairs = (x, hi) => all(x, (v) => Array.isArray(v) && v.length === 2 && isI(v[0], hi) && isI(v[1]));
+  const isRun = (q) => keysIn(q, 'id', 'list', 'i', 'ord', 'ans', 'at', 'done') && isI(q.id) && isI(q.i, q.list.length - 1) && q.list.every((k) => isI(k, 999)) && typeof q.done === 'boolean' && all(q.ans, (v) => isI(v, 3)) && all(q.at, (v) => isI(v)) && all(q.ord, (v) => eq(v.slice().sort(), [0, 1, 2, 3]));
+  const SHAPE = {
+    nkz: (d) => eq(Object.keys(d).sort(), ['a', 'r', 'v', 'z']) && d.v === 1 && isI(d.z) && pairs(d.r, 9999) && pairs(d.a, 3),
+    nkt: (d) => keysIn(d, 'v', 'q', 'g') && d.v === 1 && (d.q === null || isRun(d.q)) && (!d.g || (keysIn(d.g, 'z', 'r', 'a') && isI(d.g.z) && pairs(d.g.a, 3))),
+    chd: (d) => keysIn(d, 'v', 't', 'q') && d.v === 1 && all(d.t, (x) => keysIn(x, 'z', 'r', 'a', 'f', 'p') && isI(x.z) && all(x.r, (v) => isI(v, 9999)) && all(x.a, (v) => /^[0-3][0-9a-z]{1,8}$/.test(v)) && Array.isArray(x.f) && x.f.every((v) => typeof v === 'string') && (!x.p || (typeof x.p[0] === 'string' && isI(x.p[1]) && isI(x.p[2]) && x.p.length === 3))) && (!d.q || all(d.q, isRun))
+  };
+  for (const [app, d] of [['nkz', OLD.nekrasov['в облаке'].nkz], ['nkt', OLD.nekrasov['в облаке'].nkt], ['chd', OLD['chto-delat']['в облаке'].chd]]) if (!SHAPE[app](d)) { console.log('Проверка вида записи ' + app + ' не узнаёт образец'); fails++; }
+  // устройство. ctx — открыть в том же браузере, skew — на сколько мс врут часы, keys — что в браузере уже лежит
+  const dev = async (S, o = {}) => {
     const ctx = o.ctx || await br.newContext({ viewport: { width: 393, height: 852 }, colorScheme: o.dark ? 'dark' : 'light', hasTouch: true, serviceWorkers: 'block', reducedMotion: 'reduce' });
     if (!o.ctx) {
       await S.route(ctx);
@@ -38,39 +46,29 @@ let fails = 0;
         try { sessionStorage.setItem('app-' + location.pathname.replace(/[^a-z0-9]+/gi, '-') + ':splash', '1'); } catch (e) { /* нет */ }
       }, o.skew || 0);
     }
-    const p = await ctx.newPage(); p.setDefaultTimeout(6000); p.errs = []; p.kind = kind; p.on('pageerror', (e) => p.errs.push(String(e)));
-    await p.goto(org + (kind === 'new' ? '/lit/' : '/' + OLD[kind][0] + '/') + '?app-v=1' + (o.one ? '&one' : '')); await nap(200);
+    const p = await ctx.newPage(); p.setDefaultTimeout(6000); p.errs = []; p.on('pageerror', (e) => p.errs.push(String(e)));
+    p.lay = async (x) => { await p.goto(org + '/pusto'); await p.evaluate((m) => { for (const k in m) localStorage.setItem(k, JSON.stringify(m[k])); }, x); };
+    p.start = async () => { await p.goto(org + '/lit/?app-v=1' + (o.one ? '&one' : '')); await p.texts(); await nap(200); };
+    p.texts = () => p.evaluate(async () => { const T = window.__app.TEXT; if (T) await Promise.all(window.__app.BOOKS.map((b) => T.need(b.id))); }); // как тексты загружаются, проверяет app-check
+    const again = p.reload.bind(p); p.reload = async () => { await again(); await p.texts(); };
+    if (o.keys) await p.lay(o.keys);
+    await p.start();
     return p;
   };
-  const login = (p, code = A, sure = false) => p.evaluate(([c, s]) => (window.__app ? window.__app.CLOUD || window.__app.cloud : window.__cloud).login(c, s), [code, sure]);
+  const login = (p, code = A, sure = false) => p.evaluate(([c, s]) => window.__app.CLOUD.login(c, s), [code, sure]);
   // синхронизация без минутного ожидания: сначала прочитать, потом записать своё
   const sync = (p) => p.evaluate(async () => {
-    const all = window.__app && window.__app.CLOUDS || [{ c: window.__app ? window.__app.cloud : window.__cloud }];
-    for (let k = 0; k < 2; k++) {
-      for (const x of all) {
-        if (x.get) { const s = x.get('cloud', null); if (s && s.w) { s.w = 0; x.set('cloud', s); } }
-        else for (const n of Object.keys(localStorage)) if (/:cloud$/.test(n) && !/:c:/.test(n)) { const s = JSON.parse(localStorage.getItem(n)); if (s.w) { s.w = 0; localStorage.setItem(n, JSON.stringify(s)); } }
-        await x.c.sync({ read: 1 });
-      }
+    for (let k = 0; k < 2; k++) for (const x of window.__app.CLOUDS) {
+      const s = x.get('cloud', null); if (s && s.w) { s.w = 0; x.set('cloud', s); }
+      await x.c.sync({ read: 1 });
     }
   });
-  const state = (p) => p.evaluate(() => (window.__app ? window.__app.CLOUD || window.__app.cloud : window.__cloud).state.join());
-  // действия в новом приложении
+  const state = (p) => p.evaluate(() => window.__app.CLOUD.state.join());
   const read = (p, ch, times = 99) => p.evaluate(([id, n]) => { const R = window.__app.BOOK.nekrasov.read, c = R.CH[R.idx[id]]; while (n-- && !R.done(c)) { const q = R.pending(c); if (q) R.answer(q.id, q.good); else R.more(c); } }, [ch, times]);
   const chq = (p, m) => p.evaluate((x) => { for (const k in x) window.__app.BOOK.nekrasov.quiz.chAnswer(+k, x[k]); }, m);
   const quiz = (p, n, o = 0, start = true) => p.evaluate(([c, v, s]) => { const Z = window.__app.BOOK.nekrasov.quiz; if (s) Z.start(Z.Q.map((q, k) => k)); for (let j = 0; j < c; j++) { if (Z.st.ans[Z.cur] !== undefined) Z.next(); Z.order(Z.cur); Z.answer(v); } }, [n, o, start]);
-  const got = (p) => p.evaluate(() => {
-    if (window.__app) { const x = window.__app.BOOK.nekrasov, Z = x.quiz, G = {}; for (let k = 0; k < 100; k++) if (Z.chAns(k) !== undefined) G[k] = Z.chAns(k); return { rev: x.read.S().rev, ans: x.read.S().ans, g: G, st: Z.st, done: x.read.count() }; }
-    if (window.__quiz) return { st: window.__quiz.st };
-    /* global S */ return { rev: S.rev, ans: S.ans };
-  });
+  const got = (p) => p.evaluate(() => { const x = window.__app.BOOK.nekrasov, Z = x.quiz, G = {}; for (let k = 0; k < 100; k++) if (Z.chAns(k) !== undefined) G[k] = Z.chAns(k); return { rev: x.read.S().rev, ans: x.read.S().ans, g: G, st: Z.st, done: x.read.count() }; });
   const n = (x) => (x && x.st ? Object.keys(x.st.ans).length : 0);
-  // действия в прежних
-  const oRead = (p, ch, k) => p.evaluate(([c, v]) => { /* global stamp, save */ S.rev[c] = v; S.t[c] = stamp(); save(); }, [ch, k]);
-  const oTest = async (p, k, fresh) => {
-    if (fresh) await p.click(await p.isVisible('[data-a="go"]') ? '[data-a="go"]' : '[data-a="all"]');
-    for (let j = 0; j < k; j++) { if (await p.isVisible('[data-a="next"]')) await p.click('[data-a="next"]'); await p.click('.opt[data-o="0"]'); }
-  };
   const act = (p, a, more = '') => p.locator(`[data-a="${a}"]${more}`).first().click();
   const shot = (p, name) => p.screenshot({ path: path.join(WORK, name + '.png'), fullPage: true });
 
@@ -115,29 +113,24 @@ let fails = 0;
     ok(eq((await got(b)).g, {}) && eq((await got(a)).g, {}) && n(await got(b)) > 4, 'сброс ответов после глав — на обоих, общий тест цел');
   });
 
-  part('3. Прежние приложения и новое', async (ok, D) => {
-    const S = srv(), r = await D(S, 'read'), t = await D(S, 'test');
-    await oRead(r, 'c0', 16); await oRead(r, 'c2', 4); await oTest(t, 6, true); await login(r); await login(t); await sync(r); await sync(t);
-    const p = await D(S); ok(await login(p) === '', 'ввели тот же код в новом');
-    let x = await got(p); ok(x.rev.c0 === 16 && x.rev.c2 === 4 && n(x) === 6, 'виден прогресс обоих прежних приложений');
-    ok(eq(x.st, (await got(t)).st) || eq(x.st.ans, (await got(t)).st.ans), 'прохождение теста — то же самое');
+  part('3. Записи прежних приложений в облаке', async (ok, D) => {
+    const S = srv(), O = OLD.nekrasov['в облаке']; put(S, 'nkz', O.nkz); put(S, 'nkt', O.nkt);
+    const p = await D(S); ok(await login(p) === '', 'ввели прежний код');
+    let x = await got(p); ok(eq(x.rev, O['чтение'].rev) && eq(x.ans, O['чтение'].ans), 'виден прогресс прежнего чтения'); ok(eq(x.st.ans, O['тест'].ans) && x.st.id === O['тест'].id && !x.st.done, 'прохождение теста — то же самое');
     // новое поверх прежнего
-    await chq(p, { 3: 0, 40: 2, 99: 1 }); await read(p, 'c1'); await quiz(p, 4, 1, false); await sync(p); await sync(r); await t.click('[data-a="home"]'); await sync(t);
-    ok((await got(r)).rev.c1 > 5 && (await got(r)).rev.c0 === 16, 'прочитанное в новом видно в прежнем');
-    ok(n(await got(t)) === 10 && eq((await got(t)).st.ans, (await got(p)).st.ans), 'новое записало поверх — ответы и ошибки прежнего теста целы, новые добавились');
-    // прежнее поверх нового
-    await t.click('[data-a="go"]'); await oTest(t, 5); await sync(t);
-    ok(eq(Object.keys(rec(S, 'nkt').g.a).sort(), ['3', '40', '99']) && Object.keys(rec(S, 'nkt').q.ans).length === 15, 'прежний тест записал поверх — ответы после глав в записи целы');
-    await sync(p); x = await got(p); ok(eq(x.g, { 3: 0, 40: 2, 99: 1 }) && n(x) === 15, 'и в новом: ответы после глав на месте, ответы теста пришли');
-    const q = await D(S); await login(q); ok(eq((await got(q)).g, { 3: 0, 40: 2, 99: 1 }), 'чистое третье устройство получает всё');
-    // «Начать заново» в прежнем тесте
-    await t.click('[data-a="home"]'); await t.click('[data-a="all"]'); if (await t.isVisible('[data-sure]')) await t.click('[data-sure]'); await t.click('.opt[data-o="1"]'); await sync(t); await sync(p);
-    x = await got(p); ok(n(x) === 1 && eq(x.g, { 3: 0, 40: 2, 99: 1 }), 'тест начали заново в прежнем — в новом тоже, ответы после глав целы');
-    await p.evaluate(() => window.__app.BOOK.nekrasov.read.reset()); await sync(p); await sync(r);
-    ok(eq((await got(r)).rev, {}), 'чтение начали заново в новом — в прежнем тоже');
-    await oRead(r, 'c3', 5); await sync(r); await sync(p); ok(eq((await got(p)).rev, { c3: 5 }), 'и дальше идут вместе');
-    const w = S.writes().length; for (let k = 0; k < 2; k++) for (const d of [p, r, t, q]) await sync(d);
-    const w2 = S.writes().length; for (const d of [p, r, t, q]) await sync(d); ok(S.writes().length === w2 && w2 - w <= 4, 'старое и новое не перетягивают записи друг у друга');
+    await chq(p, { 3: 0, 40: 2, 99: 1 }); await read(p, 'c1'); await quiz(p, 4, 1, false); await sync(p); let z = rec(S, 'nkz'), t = rec(S, 'nkt');
+    ok(SHAPE.nkz(z) && SHAPE.nkt(t), 'вид записей прежний'); ok(eq(z.r.c0, O.nkz.r.c0) && eq(z.r.c2, O.nkz.r.c2) && z.r.c1[0] > 5, 'прочитанное раньше цело, новое добавилось');
+    ok(t.q.id === O.nkt.q.id && Object.keys(O.nkt.q.ans).every((k) => t.q.ans[k] === O.nkt.q.ans[k] && eq(t.q.ord[k], O.nkt.q.ord[k])) && Object.keys(t.q.ans).length === 10, 'ответы прежнего теста целы, новые добавились');
+    // прежний тест записал поверх нового: g он не знает, но сохраняет
+    const more = (q, k, o) => { for (let j = 0; j < k; j++) { const m = Object.keys(q.ans).length; q.ans[m] = o; q.ord[m] = [2, 0, 1, 3]; q.at[m] = Math.round((Date.now() - q.id) / 1000); q.i = m; } };
+    edit(S, 'nkt', (d) => more(d.q, 5, 0)); await sync(p); x = await got(p); ok(eq(x.g, { 3: 0, 40: 2, 99: 1 }) && n(x) === 15, 'ответили в прежнем тесте — в новом они есть, ответы после глав на месте');
+    const q = await D(S); await login(q); ok(eq((await got(q)).g, { 3: 0, 40: 2, 99: 1 }) && n(await got(q)) === 15, 'чистое третье устройство получает всё');
+    edit(S, 'nkt', (d) => { d.q = Object.assign({}, O.nkt.q, { id: Date.now(), i: 0, ord: {}, ans: {}, at: {} }); more(d.q, 1, 1); }); await sync(p);
+    x = await got(p); ok(n(x) === 1 && x.st.ans[0] === 1 && eq(x.g, { 3: 0, 40: 2, 99: 1 }), 'тест начали заново в прежнем — в новом тоже, ответы после глав целы');
+    await p.evaluate(() => window.__app.BOOK.nekrasov.read.reset()); await sync(p); z = rec(S, 'nkz'); ok(eq(z.r, {}) && z.z > O.nkz.r.c2[1] && SHAPE.nkz(z), 'чтение начали заново — в записи время сброса, прежнего в ней нет');
+    edit(S, 'nkz', (d) => { d.r.c3 = [5, d.z + 2]; }); await sync(p); ok(eq((await got(p)).rev, { c3: 5 }), 'и дальше идут вместе');
+    const w = S.writes().length; for (let k = 0; k < 2; k++) for (const d of [p, q]) await sync(d);
+    const w2 = S.writes().length; for (const d of [p, q]) await sync(d); ok(S.writes().length === w2 && w2 - w <= 3, 'устройства не перетягивают записи друг у друга');
   });
 
   part('4. Где легко потерять прогресс', async (ok, D) => {
@@ -167,7 +160,7 @@ let fails = 0;
       ok(await b.evaluate(() => window.__app.UI.view) === 'read' && await b.locator('.th').count() > 0, 'чтение сбросили с другого устройства — открытая глава не опустела');
     }
     for (const [skew, name] of [[-864e5, 'отстают на сутки'], [864e5, 'спешат на сутки']]) {
-      const S = srv(), a = await D(S), b = await D(S, 'new', { skew }); await login(a); await login(b);
+      const S = srv(), a = await D(S), b = await D(S, { skew }); await login(a); await login(b);
       await read(a, 'c0'); await chq(a, { 0: 0 }); await quiz(a, 2); await sync(a); await sync(b);
       await b.evaluate(() => { const x = window.__app.BOOK.nekrasov; x.read.reset(); x.quiz.chReset(); }); await sync(b); await sync(a);
       const c = await got(a); await read(a, 'c1'); await chq(a, { 5: 1 }); await quiz(a, 3); await sync(a); await sync(b); await read(b, 'c4'); await chq(b, { 5: 0 }); await quiz(b, 1); await sync(b); await sync(a);
@@ -178,7 +171,7 @@ let fails = 0;
 
   part('5. Какой тест продолжить', async (ok, D) => {
     for (const there of [true, false]) {
-      const S = srv(), a = await D(S), b = await D(S, 'new', { dark: there }); await quiz(a, 7); await login(a); await quiz(b, 3); await read(b, 'c0'); await chq(b, { 1: 1 }); await login(b); await nap(200);
+      const S = srv(), a = await D(S), b = await D(S, { dark: there }); await quiz(a, 7); await login(a); await quiz(b, 3); await read(b, 'c0'); await chq(b, { 1: 1 }); await login(b); await nap(200);
       ok(await state(b) === 'pick,wait' && await b.locator('[data-a="pick"]').count() === 2, 'и тут и там начат тест — спросили'); if (there) await shot(b, 'vybor');
       await sync(b); ok(Object.keys(rec(S, 'nkt').q.ans).length === 7 && rec(S, 'nkt').g.a[1][0] === 1 && rec(S, 'nkz').r.c0, 'пока не выбрали, тест в облаке не тронут, остальное уже сохранено');
       await b.reload(); await nap(400); ok(await b.locator('[data-a="pick"]').count() === 2, 'закрыли и открыли — вопрос на месте');
@@ -220,18 +213,13 @@ let fails = 0;
   const vQuiz = (p, v, k, o = 0, start = true) => p.evaluate(([id, m, a, s]) => { const Z = window.__app.BOOK['chto-delat'].vers[id].quiz; if (s) Z.start(Z.Q.map((q, j) => j)); while (m--) { if (Z.st.ans[Z.cur] !== undefined) Z.next(); Z.order(Z.cur); Z.answer(a); } }, [v, k, o, start]);
   const vReset = (p, v) => p.evaluate((id) => window.__app.BOOK['chto-delat'].vers[id].read.reset(), v);
   const srt = (o) => Object.fromEntries(Object.entries(o || {}).sort(([x], [y]) => (x < y ? -1 : 1)));
-  // чтение в одном виде для нового и прежнего приложения: { пересказ: { r: открыто тезисов, a: ответы, f: исправленные, p: место } }
+  // чтение в том же виде, что в old-apps.json («видно»): { пересказ: { r: открыто тезисов, a: ответы, f: исправленные, p: место } }, и ещё тест: q, id
   const vGot = async (p, bk = 'chto-delat') => {
     const x = await p.evaluate((k0) => {
-      const X = window.__app.BOOK && window.__app.BOOK[k0], out = {};
+      const X = window.__app.BOOK[k0], out = {};
       for (const v of ['short', 'mid', 'full']) {
-        if (X) {
-          const { read: R, quiz: Z, key } = X.vers[v], S = R.S(), pos = window.__app.store.get(key + 'pos', null);
-          out[v] = { r: Object.fromEntries(R.CH.filter((c) => S.rev[c.id]).map((c) => [c.id, c.items.slice(0, S.rev[c.id]).filter((i) => i.k === 't').length])), a: S.ans, f: Object.keys(S.fix).sort(), p: pos && pos.k ? [pos.ch, pos.k] : null, q: Z.st ? Z.st.ans : {}, id: Z.st && Z.st.id };
-        } else {
-          const s = window.__app.st(v), pos = JSON.parse(localStorage.getItem('chd:pos:' + v) || 'null');
-          out[v] = { r: Object.fromEntries(Object.entries(s.rev).filter(([, k]) => k)), a: s.ans, f: Object.keys(s.fix || {}).sort(), p: pos ? [pos.ch, pos.k] : null };
-        }
+        const { read: R, quiz: Z, key } = X.vers[v], S = R.S(), pos = window.__app.store.get(key + 'pos', null);
+        out[v] = { r: Object.fromEntries(R.CH.filter((c) => S.rev[c.id]).map((c) => [c.id, c.items.slice(0, S.rev[c.id]).filter((i) => i.k === 't').length])), a: S.ans, f: Object.keys(S.fix).sort(), p: pos && pos.k ? [pos.ch, pos.k] : null, q: Z.st ? Z.st.ans : {}, id: Z.st && Z.st.id };
       }
       return out;
     }, bk);
@@ -240,15 +228,6 @@ let fails = 0;
   };
   const only = (x, ...k) => Object.fromEntries(V3.map((v) => [v, k.map((f) => x[v][f])]));
   const none = (x) => eq(x.r, {}) && eq(x.a, {});
-  // прежнее приложение руками: открыть пересказ, главу, прочитать n раз «Дальше», отвечая вариантом o
-  const cRead = async (p, v, ch, times, o = 0) => {
-    await p.evaluate(([id, h]) => { Object.assign(window.__app.ui, { ver: id, ch: h }); window.__app.show('read'); }, [v, ch]); await nap(60);
-    for (let k = 0; k < times; k++) {
-      const q = p.locator('.q .opt:not([disabled])'); if (await q.count()) { await p.locator(`.q .opt:not([disabled])[data-o="${o}"]`).first().click(); await nap(30); }
-      const m = p.locator('[data-a="more"]'); if (!await m.count()) break; await m.first().click(); await nap(30);
-    }
-  };
-
   part('11. Пересказы: два устройства', async (ok, D) => {
     const S = srv(), a = await D(S), b = await D(S);
     await vRead(a, 'short', 'G1'); await vRead(a, 'full', 'G1', 1, 6); await vQuiz(a, 'short', 3); ok(!S.log.length, 'без кода запросов нет'); await login(a);
@@ -275,31 +254,29 @@ let fails = 0;
     await act(b, 'offer-go'); await nap(500); ok(eq((await vGot(b)).full.p, (await vGot(a)).full.p) && await b.locator('.offer').count() === 0, '«Перейти» — тот же тезис'); await b.reload(); await nap(300); ok(eq((await vGot(b)).full.p, (await vGot(a)).full.p), 'закрыли и открыли — место то же');
   });
 
-  part('12. Прежнее приложение и пересказы', async (ok, D) => {
-    const S = srv(), c = await D(S, 'chd'); await login(c); await cRead(c, 'short', 'G1', 9); await cRead(c, 'mid', 'G1', 6, 1); await cRead(c, 'full', 'P1', 9); await cRead(c, 'full', 'G1', 5, 2); await sync(c);
-    const was = await vGot(c), p = await D(S); ok(Object.keys(was.mid.a).length > 0 && await login(p) === '', 'ввели тот же код в новом');
+  part('12. Запись прежнего приложения с пересказами', async (ok, D) => {
+    const S = srv(), O = OLD['chto-delat']['в облаке'], was = O['видно'], t0 = O.chd.t; put(S, 'chd', O.chd); const p = await D(S); ok(await login(p) === '', 'ввели прежний код');
     let x = await vGot(p); ok(eq(only(x, 'r', 'a', 'f', 'p'), only(was, 'r', 'a', 'f', 'p')), 'виден весь прогресс прежнего: главы, ответы, места чтения');
-    await vQuiz(p, 'short', 4, 1); await vQuiz(p, 'full', 9); await vRead(p, 'mid', 'G2', 0, 8); await vRead(p, 'short', 'G2'); await sync(p); await sync(c);
-    let o = await vGot(c); x = await vGot(p); ok(eq(only(o, 'r', 'a'), only(x, 'r', 'a')) && o.mid.r.G2 > 0, 'прочитанное в новом видно в прежнем, своё в нём цело');
-    await cRead(c, 'mid', 'G2', 6); await cRead(c, 'short', 'G3', 3, 1); await sync(c); const q = rec(S, 'chd').q; ok(Object.keys(q.short.ans).length === 4 && Object.keys(q.full.ans).length === 9, 'прежнее записало поверх — тест в записи цел');
-    await sync(p); x = await vGot(p); o = await vGot(c); ok(eq(only(o, 'r', 'a'), only(x, 'r', 'a')) && Object.keys(x.full.q).length === 9, 'и в новом: чтение пришло, тест на месте');
-    const bad = await p.evaluate(() => { const X = window.__app.BOOK['chto-delat'].vers.mid, id = X.quiz.Q.find((t) => X.read.S().ans[t.id] > 0).id; X.read.fixed(id); return id; }); await sync(p); await sync(c); ok((await vGot(c)).mid.f.includes(bad), 'исправленная ошибка исправлена и в прежнем');
-    await vReset(p, 'mid'); await sync(p); await sync(c); o = await vGot(c); ok(none(o.mid) && !none(o.short) && !none(o.full), '«Средне» начали заново в новом — в прежнем тоже, остальное цело');
-    await cRead(c, 'mid', 'G1', 2); await sync(c); await sync(p); ok((await vGot(p)).mid.r.G1 > 0, 'и дальше идут вместе');
-    await c.evaluate(() => { /* global clReset */ clReset('full'); S.full = { rev: {}, ans: {}, ord: {}, fix: {} }; store.set('v:full', S.full); store.del('pos:full'); cloud.touch(); }); await sync(c); await sync(p); x = await vGot(p);
-    ok(none(x.full) && !none(x.short) && Object.keys(x.full.q).length === 9, '«Подробно» начали заново в прежнем — в новом тоже, тест и «Кратко» целы');
-    const w = S.writes().length; for (let k = 0; k < 2; k++) for (const d of [p, c]) await sync(d); const w2 = S.writes().length; for (const d of [p, c]) await sync(d); ok(S.writes().length === w2 && w2 - w <= 3, 'не перетягивают запись друг у друга');
+    await vQuiz(p, 'short', 4, 1); await vQuiz(p, 'full', 9); await vRead(p, 'mid', 'G2', 0, 8); await vRead(p, 'short', 'G2'); await sync(p); let d = rec(S, 'chd');
+    ok(SHAPE.chd(d), 'вид записи прежний'); ok(V3.every((v) => Object.keys(t0[v].r).every((c) => d.t[v].r[c] >= t0[v].r[c]) && Object.keys(t0[v].a).every((q) => d.t[v].a[q] === t0[v].a[q])) && d.t.mid.r.G2 > 0 && d.t.short.r.G2 > 0, 'прежнее в записи цело до знака, новое добавилось');
+    // прежнее записало поверх: q верхнего уровня оно не знает, но сохраняет
+    const s36 = () => Math.floor(Date.now() / 1000 + 2).toString(36); edit(S, 'chd', (y) => { y.t.short.r.G3 = 4; y.t.full.a[Object.keys(t0.full.a)[0]] = '1' + s36(); y.t.short.p = ['G3', 12, Math.floor(Date.now() / 1000) + 2]; });
+    await sync(p); x = await vGot(p); ok(x.short.r.G3 === 4 && x.full.a[Object.keys(t0.full.a)[0]] === 1 && eq(x.short.p, ['G3', 12]) && Object.keys(x.full.q).length === 9 && Object.keys(x.short.q).length === 4, 'прочитали в прежнем — в новом чтение, ответ и место пришли, тест на месте');
+    const bad = await p.evaluate(() => { const X = window.__app.BOOK['chto-delat'].vers.mid, id = X.quiz.Q.find((t) => X.read.S().ans[t.id] > 0).id; X.read.fixed(id); return id; }); await sync(p); ok(rec(S, 'chd').t.mid.f.includes(bad), 'исправленная ошибка — в записи');
+    await vReset(p, 'mid'); await sync(p); d = rec(S, 'chd'); ok(d.t.mid.z === t0.mid.z + 1 && eq(d.t.mid.r, {}) && eq(d.t.mid.a, {}) && d.t.short.r.G1 && d.t.full.r.P1 && SHAPE.chd(d), '«Средне» начали заново — в записи это видно, остальное цело');
+    edit(S, 'chd', (y) => { y.t.mid.r.G1 = 3; }); await sync(p); ok((await vGot(p)).mid.r.G1 === 3, 'и дальше идут вместе');
+    edit(S, 'chd', (y) => { y.t.full = { z: y.t.full.z + 1, r: {}, a: {}, f: [] }; }); await sync(p); x = await vGot(p); ok(none(x.full) && !none(x.short) && Object.keys(x.full.q).length === 9, '«Подробно» начали заново в прежнем — в новом тоже, тест и «Кратко» целы');
+    const w = S.writes().length; for (let k = 0; k < 3; k++) await sync(p); ok(S.writes().length - w <= 1, 'лишних записей нет');
   });
 
-  part('13. Прежнее приложение в том же браузере', async (ok, D) => {
-    const S = srv(), c = await D(S, 'chd'); await cRead(c, 'short', 'G1', 9); await cRead(c, 'mid', 'G1', 7, 1); await cRead(c, 'full', 'G1', 4); await nap(700); const was = await vGot(c), raw = () => c.evaluate(() => JSON.stringify(Object.keys(localStorage).filter((k) => k.startsWith('chd:')).sort().map((k) => [k, localStorage.getItem(k)]))), r0 = await raw();
-    const p = await D(S, 'new', { ctx: c.context() }); let x = await vGot(p);
-    ok(eq(only(x, 'r', 'a', 'f', 'p'), only(was, 'r', 'a', 'f', 'p')) && !S.log.length, 'прогресс подхватился без кода: главы, ответы, места'); ok(await raw() === r0, 'записи прежнего приложения не тронуты'); await shot(p, 'podhvatil');
+  part('13. Прежнее приложение с пересказами в том же браузере', async (ok, D) => {
+    const O = OLD['chto-delat'], a = O['на устройстве'], b = O['на устройстве, позже'], c = O['на устройстве, с кодом и сбросом'], S = srv(), p = await D(S, { keys: a['ключи'] }); let x = await vGot(p);
+    const raw = () => p.evaluate(() => Object.fromEntries(Object.keys(localStorage).filter((k) => k.startsWith('chd:')).map((k) => [k, JSON.parse(localStorage.getItem(k))]))), sameAs = async (y) => eq(srt(await raw()), srt(y));
+    ok(eq(only(x, 'r', 'a', 'f', 'p'), only(a['видно'], 'r', 'a', 'f', 'p')) && !S.log.length, 'прогресс подхватился без кода: главы, ответы, места'); ok(await sameAs(a['ключи']), 'записи прежнего приложения не тронуты'); await shot(p, 'podhvatil');
     await vReset(p, 'short'); await p.reload(); await nap(200); x = await vGot(p); ok(none(x.short) && !none(x.mid), 'начали заново здесь — при следующем открытии стёртое не вернулось');
-    await cRead(c, 'short', 'G2', 9); await cRead(c, 'mid', 'G2', 3); await p.reload(); await nap(200); x = await vGot(p); ok(x.short.r.G2 > 0 && !x.short.r.G1 && x.mid.r.G2 > 0, 'дочитали в прежнем — в новом появилось только новое');
+    await p.lay(b['ключи']); await p.start(); x = await vGot(p); ok(x.short.r.G2 === b['видно'].short.r.G2 && !x.short.r.G1 && x.mid.r.G2 === b['видно'].mid.r.G2, 'дочитали в прежнем — в новом появилось только новое'); ok(await sameAs(b['ключи']), 'и эти записи не тронуты');
     // в прежнем был код и там начинали заново
-    const S2 = srv(), e = await D(S2, 'chd'); await login(e); await cRead(e, 'mid', 'G1', 6); await sync(e); await e.evaluate(() => { clReset('mid'); S.mid = { rev: {}, ans: {}, ord: {}, fix: {} }; store.set('v:mid', S.mid); store.del('pos:mid'); cloud.touch(); }); await cRead(e, 'mid', 'G2', 2); await sync(e);
-    const f = await D(S2, 'new', { ctx: e.context() }); await login(f); await sync(f); ok(eq(only(await vGot(f), 'r', 'a'), only(await vGot(e), 'r', 'a')) && !(await vGot(f)).mid.r.G1, 'в прежнем начинали заново с кодом — стёртое не вернулось');
+    const S2 = srv(); put(S2, 'chd', c.chd); const f = await D(S2, { keys: c['ключи'] }); await login(f); await sync(f); x = await vGot(f); ok(eq(only(x, 'r', 'a'), only(c['видно'], 'r', 'a')) && !x.mid.r.G1, 'в прежнем начинали заново с кодом — стёртое не вернулось');
   });
 
   part('14. Пересказы: где легко потерять', async (ok, D) => {
@@ -311,7 +288,7 @@ let fails = 0;
       await vReset(a, 'mid'); await sync(a); await sync(b); await nap(300); ok(await b.evaluate(() => window.__app.UI.view) === 'read' && await b.locator('.feed .th').count() > 0 && Object.keys((await vGot(b)).mid.r).length <= 1, 'открытую главу сбросили с другого устройства — экран не опустел, стёртое не вернулось'); await sync(a); ok(none((await vGot(a)).mid) || (await vGot(a)).mid.r.G1 < 15, 'и на первом тоже');
       await vQuiz(a, 'mid', 2); await sync(a); await sync(b); await act(b, 'back'); await act(b, 'tab', '[data-tab="test"]'); await act(b, 'test-go'); const t = await b.textContent('.q-t'); await vQuiz(a, 'mid', 2, 0, false); await sync(a); await sync(b); ok(await b.textContent('.q-t') !== t, 'открытый вопрос теста решили на другом — сразу следующий'); }
     for (const [skew, name] of [[-864e5, 'отстают на сутки'], [864e5, 'спешат на сутки']]) {
-      const S = srv(), a = await D(S), b = await D(S, 'new', { skew }); await login(a); await login(b); await vRead(a, 'mid', 'G1', 1); await vRead(a, 'full', 'P2'); await sync(a); await sync(b); await vReset(b, 'mid'); await sync(b); await sync(a); const c = await vGot(a);
+      const S = srv(), a = await D(S), b = await D(S, { skew }); await login(a); await login(b); await vRead(a, 'mid', 'G1', 1); await vRead(a, 'full', 'P2'); await sync(a); await sync(b); await vReset(b, 'mid'); await sync(b); await sync(a); const c = await vGot(a);
       await vRead(a, 'mid', 'G2', 2); await sync(a); await sync(b); await vRead(b, 'mid', 'G3', 0, 9); await vQuiz(b, 'mid', 2); await sync(b); await sync(a); const x = await vGot(a), y = await vGot(b);
       ok(none(c.mid) && c.full.r.P2 && x.mid.r.G2 && x.mid.r.G3 && !x.mid.r.G1 && eq(only(x, 'r', 'a', 'q'), only(y, 'r', 'a', 'q')), `часы второго ${name}: сброс дошёл, новое после него не пропало`); }
     const S = srv(), a = await D(S), b = await D(S); await vQuiz(a, 'full', 7); await login(a); await vQuiz(b, 'full', 3); await vRead(b, 'full', 'P1'); await login(b); await nap(200);
@@ -319,12 +296,13 @@ let fails = 0;
     await sync(b); ok(Object.keys(rec(S, 'chd').q.full.ans).length === 7 && rec(S, 'chd').t.full.r.P1, 'пока не выбрали, тест в облаке не тронут, чтение сохранено'); await b.locator('[data-a="pick"][data-there=""]').click(); await nap(200); await sync(b); await sync(a); ok(Object.keys((await vGot(a)).full.q).length === 3 && await state(b) === 'ok,ok', 'выбрали здешний — он на обоих');
   });
 
-  part('15. Обновление с версии 1', async (ok, D) => {
-    const S = srv(), a = await D(S, 'new', { one: 1 }), b = await D(S, 'new', { one: 1 }); // a — с кодом, b — без
+  if (!ONE) console.log('– версии 1 нет в истории git: обновление с неё не проверено');
+  else part('15. Обновление с версии 1', async (ok, D) => {
+    const S = srv(), a = await D(S, { one: 1 }), b = await D(S, { one: 1 }); // a — с кодом, b — без
     for (const p of [a, b]) { await read(p, 'c0'); await read(p, 'c4', 2); await chq(p, { 0: 0, 5: 2, 17: 1 }); await quiz(p, 9); await act(p, 'cont'); await p.evaluate(() => window.scrollTo(0, 500)); await nap(500); }
     await login(a); await sync(a); const all = (p) => p.evaluate(() => JSON.stringify(Object.keys(localStorage).filter((k) => /:b:nekrasov:/.test(k)).sort().map((k) => [k, localStorage.getItem(k)]))), w0 = JSON.stringify([rec(S, 'nkz'), rec(S, 'nkt')]);
     for (const [p, name] of [[a, 'с кодом'], [b, 'без кода']]) {
-      const g = await got(p), l = await all(p), y = await p.evaluate(() => scrollY); await p.goto(p.url().split('?')[0] + '?app-v=2'); await nap(500); ok(await p.evaluate(() => window.__app.BOOKS.length) > 1, `${name}: открылась новая версия`);
+      const g = await got(p), l = await all(p), y = await p.evaluate(() => scrollY); await p.goto(p.url().split('?')[0] + '?app-v=2'); await p.texts(); await nap(500); ok(await p.evaluate(() => window.__app.BOOKS.length) > 1, `${name}: открылась новая версия`);
       ok(eq(await got(p), g) && await all(p) === l && Object.keys(g.st.ans).length === 9, `${name}: чтение, ответы, тест и место «Кому на Руси» те же до знака`); ok(await p.evaluate(() => window.__app.UI.view) === 'read' && Math.abs(await p.evaluate(() => scrollY) - y) < 3, `${name}: открылся тот же экран на том же месте`);
     }
     await sync(a); ok(JSON.stringify([rec(S, 'nkz'), rec(S, 'nkt')]) === w0, 'в облаке записи «Кому на Руси» не изменились');
@@ -346,7 +324,7 @@ let fails = 0;
     ok(V3.every((v, k) => eq([Object.values(x[v].r).reduce((s, y) => s + y, 0), Object.keys(x[v].a).length, Object.keys(x[v].q).length], want[k])) && Object.values(d.q).every((q) => q.done), 'пройдено всё: ' + JSON.stringify(want)); ok(len <= 9000, 'запись помещается с запасом');
     const q = await D(S); await login(q); const y = await vGot(q, BK); ok(eq(only(x, 'r', 'a', 'f', 'q'), only(y, 'r', 'a', 'f', 'q')), 'чистое устройство получает всё'); await act(q, 'book', `[data-book="${BK}"]`); await shot(q, 'vse-proydeno-' + REC);
     ok(eq(Object.keys(S.db).filter((k) => S.db[k]), [A + '/' + REC]) || Object.keys(S.db).every((k) => k === A + '/' + REC || !Object.keys((rec(S, k.split('/')[1]) || {}).r || {}).length), 'записи других книг не тронуты');
-    if (REC === 'chd') { const c = await D(S, 'chd'); await login(c); ok(eq(only(await vGot(c), 'r', 'a', 'f'), only(x, 'r', 'a', 'f')), 'прежнее приложение читает полную запись'); }
+    ok(SHAPE.chd(d), 'вид записи прежний');
   });
 
   part('8. Полная запись помещается', async (ok, D) => {
@@ -365,17 +343,15 @@ let fails = 0;
     ok(g1 === 100 && x.st.done && Object.keys(x.st.at).length === 100 && Object.keys(x.st.ord).length === 100 && x.done === B0.length, 'книга прочитана, 100 вопросов после глав и 100 вопросов теста отвечены');
     ok(size.nkt <= LIM && size.nkz <= LIM, `полная запись: nkt ${size.nkt}, nkz ${size.nkz} знаков — не больше ${LIM} (предел сервера 4000)`); console.log(`   nkt ${size.nkt} · nkz ${size.nkz} знаков из 4000`);
     ok(eq(Object.keys(rec(S, 'nkt').g.a).length, 100) && await state(p) === 'ok,ok', 'в облаке — всё, ничего не урезано');
-    const t = await D(S, 'test'), r = await D(S, 'read'); await login(t); await login(r);
-    ok(n(await got(t)) === 100 && (await got(t)).st.done && Object.keys((await got(r)).rev).length === B0.length, 'прежние приложения полную запись читают');
-    if (await t.isVisible('[data-a="all"]')) await t.click('[data-a="all"]'); if (await t.isVisible('[data-sure]')) await t.click('[data-sure]'); await t.click('.opt[data-o="0"]'); await sync(t); ok(Object.keys(rec(S, 'nkt').g.a).length === 100 && Object.keys(rec(S, 'nkt').q.ans).length === 1, 'и пишут поверх, не теряя ответов после глав');
+    ok(SHAPE.nkt(rec(S, 'nkt')) && SHAPE.nkz(rec(S, 'nkz')) && Object.keys(rec(S, 'nkz').r).length === B0.length, 'вид полных записей прежний');
   });
 
   part('9. Прежние приложения в том же браузере', async (ok, D) => {
-    const S = srv(), r = await D(S, 'read'), ctx = r.context(), t = await D(S, 'test', { ctx }); await oRead(r, 'c0', 16); await oTest(t, 5, true);
-    const p = await D(S, 'new', { ctx }); let x = await got(p); ok(x.rev.c0 === 16 && n(x) === 5 && !S.log.length, 'без кода: прогресс прежних подхвачен, в сеть ничего');
+    const O = OLD.nekrasov, a = O['на устройстве'], b = O['на устройстве, позже'], S = srv(), p = await D(S, { keys: a['ключи'] }); let x = await got(p);
+    ok(eq(x.rev, a['чтение'].rev) && eq(x.st.ans, a['тест'].ans) && x.st.id === a['тест'].id && !S.log.length, 'без кода: прогресс прежних подхвачен, в сеть ничего');
     await p.evaluate(() => window.__app.BOOK.nekrasov.read.reset()); await p.reload(); await nap(100); ok(eq((await got(p)).rev, {}), 'сбросили в новом — прежнее не возвращается');
-    await oRead(r, 'c2', 4); await oTest(t, 2); await p.reload(); await nap(100); x = await got(p); ok(eq(x.rev, { c2: 4 }) && n(x) === 7, 'продолжили в прежнем — новое добавилось');
-    await chq(p, { 4: 0 }); await quiz(p, 2, 0, false); ok(n(await got(t)) === 7 && (await got(r)).rev.c0 === 16, 'записи прежних приложений новое не меняет');
+    await p.lay(b['ключи']); await p.start(); x = await got(p); ok(eq(x.rev, { c2: 4 }) && n(x) === 7, 'продолжили в прежнем — новое добавилось');
+    await chq(p, { 4: 0 }); await quiz(p, 2, 0, false); await read(p, 'c1'); ok(await p.evaluate((m) => Object.keys(m).every((k) => localStorage.getItem(k) === JSON.stringify(m[k])), b['ключи']), 'записи прежних приложений новое не меняет');
   });
 
   part('10. Предупреждения о сбросе', async (ok, D) => {
