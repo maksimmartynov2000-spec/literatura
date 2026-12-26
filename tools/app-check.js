@@ -239,8 +239,9 @@ const server = http.createServer((q, r) => {
     const inText = (book, ver) => { const l = fs.readFileSync(path.join(ROOT, 'books', book, `read-${ver}.txt`), 'utf8').split('\n').map((x) => x.trim()).filter((x) => x && !x.startsWith('//')); return [l.filter((x) => !/^([#?=]|[+-] )/.test(x)).length, l.filter((x) => /^\? /.test(x)).length, l.filter((x) => x.startsWith('?>')).length]; };
     const VB = fs.readdirSync(path.join(ROOT, 'books')).filter((d) => fs.existsSync(path.join(ROOT, 'books', d, 'read-short.txt')) && (!ONEB || d === ONEB));
     for (const BK of VB) {
-    console.log(`Три пересказа от начала до конца: ${BK}`);
-    await Promise.all(['short', 'mid', 'full'].map(async (ver) => {
+    const VS = ['short', 'mid', 'full'].filter((v) => fs.existsSync(path.join(ROOT, 'books', BK, `read-${v}.txt`)));
+    console.log(`Пересказы от начала до конца: ${BK} (${VS.length})`);
+    await Promise.all(VS.map(async (ver) => {
       const p = await open(), V = await p.evaluate(([k, v]) => window.__app.BOOK[k].vers[v].b, [BK, ver]), norm = (s) => s.replace(/[{}«»„“]/g, '').replace(/\s+/g, ' ').trim();
       const T = await p.evaluate((k) => window.__app.BOOKS.find((b) => b.id === k).discuss, BK), bad = [], cnt = { t: 0, u: 0, g: 0, d: 0 }, miss = [], places = {};
       await p.act('book', `[data-book="${BK}"]`); await p.act('ver', `[data-ver="${ver}"]`); await p.act('ch', `[data-ch="${V.chapters[0].id}"]`);

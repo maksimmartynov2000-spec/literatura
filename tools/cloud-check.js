@@ -21,7 +21,7 @@ let fails = 0;
 (async () => {
   await new Promise((a) => server.listen(0, '127.0.0.1', a));
   const org = `http://127.0.0.1:${server.address().port}`, br = await chromium.launch();
-  const srv = () => mock({ codes: [A, B], off: [OFF], apps: ['nkz', 'nkt', 'chd', 'oid', 'bsp', 'obl'], max: { nkz: 4000, nkt: 4000, chd: 10000, oid: 10000, bsp: 10000, obl: 10000 } });
+  const srv = () => mock({ codes: [A, B], off: [OFF], apps: ['nkz', 'nkt', 'chd', 'oid', 'bsp', 'obl', 'ion', 'cvf', 'lvs', 'plt', 'grz'], max: { nkz: 4000, nkt: 4000, chd: 10000, oid: 10000, bsp: 10000, obl: 10000, ion: 10000, cvf: 10000, lvs: 10000, plt: 10000, grz: 10000 } });
   const rec = (S, app, code = A) => { const d = S.db[code + '/' + app]; return d ? JSON.parse(zlib.inflateSync(Buffer.from(d.data, 'base64url')).toString()) : null; };
   // записать в облако так, как записало бы другое устройство; edit — поменять то, что там лежит
   const put = (S, app, x, code = A) => { const k = code + '/' + app; S.db[k] = { rev: ((S.db[k] || {}).rev || 0) + 1, data: zlib.deflateSync(JSON.stringify(x)).toString('base64url') }; };
@@ -206,8 +206,8 @@ let fails = 0;
   // книги с пересказами: папка, запись в облаке, [тезисы, вопросы в чтении вместе с угадайками, вопросы теста] по текстам
   const FULL = fs.readdirSync(path.join(ROOT, 'books')).filter((d) => fs.existsSync(path.join(ROOT, 'books', d, 'read-short.txt'))).map((d) => {
     const f = (n) => fs.readFileSync(path.join(ROOT, 'books', d, n), 'utf8').split('\n').map((x) => x.trim()).filter((x) => x && !x.startsWith('//'));
-    const want = V3.map((v) => { const l = f(`read-${v}.txt`); return [l.filter((x) => !/^([#?=]|[+-] )/.test(x)).length, l.filter((x) => x[0] === '?').length, l.filter((x) => /^\? /.test(x)).length]; });
-    return [d, f('book.txt').find((x) => x.startsWith('облако:')).split(':')[1].trim(), want];
+    const vs = V3.filter((v) => fs.existsSync(path.join(ROOT, 'books', d, `read-${v}.txt`))), want = vs.map((v) => { const l = f(`read-${v}.txt`); return [l.filter((x) => !/^([#?=]|[+-] )/.test(x)).length, l.filter((x) => x[0] === '?').length, l.filter((x) => /^\? /.test(x)).length]; });
+    return [d, f('book.txt').find((x) => x.startsWith('облако:')).split(':')[1].trim(), want, vs];
   });
   // прочитать главу пересказа; good(номер вопроса) — какой вариант выбрать; times — сколько раз «Дальше»
   const vRead = (p, v, ch, o = 0, times = 999) => p.evaluate(([id, h, a, m]) => { const R = window.__app.BOOK['chto-delat'].vers[id].read, c = R.CH[R.idx[h]]; while (m-- && !R.done(c)) { const q = R.pending(c); if (q) R.answer(q.id, a); else R.more(c); } }, [v, ch, o, times]);
@@ -218,7 +218,7 @@ let fails = 0;
   const vGot = async (p, bk = 'chto-delat') => {
     const x = await p.evaluate((k0) => {
       const X = window.__app.BOOK[k0], out = {};
-      for (const v of ['short', 'mid', 'full']) {
+      for (const v of ['short', 'mid', 'full'].filter((n) => X.vers[n])) {
         const { read: R, quiz: Z, key } = X.vers[v], S = R.S(), pos = window.__app.store.get(key + 'pos', null);
         out[v] = { r: Object.fromEntries(R.CH.filter((c) => S.rev[c.id]).map((c) => [c.id, c.items.slice(0, S.rev[c.id]).filter((i) => i.k === 't').length])), a: S.ans, f: Object.keys(S.fix).sort(), p: pos && pos.k ? [pos.ch, pos.k] : null, q: Z.st ? Z.st.ans : {}, id: Z.st && Z.st.id };
       }
@@ -227,7 +227,7 @@ let fails = 0;
     for (const v in x) { x[v].r = srt(x[v].r); x[v].a = srt(x[v].a); }
     return x;
   };
-  const only = (x, ...k) => Object.fromEntries(V3.map((v) => [v, k.map((f) => x[v][f])]));
+  const only = (x, ...k) => Object.fromEntries(V3.filter((v) => x[v]).map((v) => [v, k.map((f) => x[v][f])]));
   const none = (x) => eq(x.r, {}) && eq(x.a, {});
   part('11. Пересказы: два устройства', async (ok, D) => {
     const S = srv(), a = await D(S), b = await D(S);
@@ -348,10 +348,10 @@ let fails = 0;
     ok(SHAPE.chd(rec(S, 'obl')) && SHAPE.nkz(rec(S, 'nkz')), 'вид записей прежний'); const n0 = S.writes().length; for (let k = 0; k < 2; k++) for (const d of [a, b]) await sync(d); const n1 = S.writes().length; for (const d of [a, b]) await sync(d); ok(S.writes().length === n1 && n1 - n0 <= 2, 'записи друг у друга не перетягивают');
   });
 
-  for (const [BK, REC, want] of FULL) part(`16. Полная запись пересказов: ${REC}`, async (ok, D) => {
+  for (const [BK, REC, want, VS] of FULL) part(`16. Полная запись пересказов: ${REC}`, async (ok, D) => {
     const S = srv(), p = await D(S); await login(p); await p.evaluate((k) => { window.__app.store.set('book', k); }, BK);
-    // всё руками (нажатия по кнопкам): три пересказа, каждый — с ошибками, повторением ошибок и тестом; время идёт как у живого читателя
-    for (const v of V3) await p.evaluate(async ([bk, ver]) => {
+    // всё руками (нажатия по кнопкам): все пересказы, каждый — с ошибками, повторением ошибок и тестом; время идёт как у живого читателя
+    for (const v of VS) await p.evaluate(async ([bk, ver]) => {
       const click = (s) => { const e = document.querySelector('#app ' + s); if (!e) throw Error('нет кнопки ' + s); e.click(); }, has = (s) => document.querySelector('#app ' + s), X = window.__app.BOOK[bk], tick = (s) => { window.__skew += Math.round(s * (0.3 + Math.random()) * 1000); };
       const pick = (good) => { tick(20); click(`.opt:not([disabled])[data-o="${good ? 0 : 1 + Math.floor(Math.random() * 3)}"]`); };
       while (window.__app.UI.view !== 'home') click('[data-a="back"]'); click(`[data-a="book"][data-book="${bk}"]`); click(`[data-a="ver"][data-ver="${ver}"]`);
@@ -360,7 +360,7 @@ let fails = 0;
       click('[data-a="tab"][data-tab="test"]'); click('[data-a="test-all"]'); while (window.__app.UI.view === 'q') { pick(Math.random() < 0.6); click('[data-a="test-next"]'); }
     }, [BK, v]);
     await sync(p); const d = rec(S, REC), len = S.db[A + '/' + REC].data.length, x = await vGot(p, BK); console.log(`   ${REC} ${len} знаков из 10000`);
-    ok(V3.every((v, k) => eq([Object.values(x[v].r).reduce((s, y) => s + y, 0), Object.keys(x[v].a).length, Object.keys(x[v].q).length], want[k])) && Object.values(d.q).every((q) => q.done), 'пройдено всё: ' + JSON.stringify(want)); ok(len <= 9000, 'запись помещается с запасом');
+    ok(VS.every((v, k) => eq([Object.values(x[v].r).reduce((s, y) => s + y, 0), Object.keys(x[v].a).length, Object.keys(x[v].q).length], want[k])) && Object.values(d.q).every((q) => q.done), 'пройдено всё: ' + JSON.stringify(want)); ok(len <= 9000, 'запись помещается с запасом');
     const q = await D(S); await login(q); const y = await vGot(q, BK); ok(eq(only(x, 'r', 'a', 'f', 'q'), only(y, 'r', 'a', 'f', 'q')), 'чистое устройство получает всё'); await act(q, 'book', `[data-book="${BK}"]`); await shot(q, 'vse-proydeno-' + REC);
     ok(eq(Object.keys(S.db).filter((k) => S.db[k]), [A + '/' + REC]) || Object.keys(S.db).every((k) => k === A + '/' + REC || !Object.keys((rec(S, k.split('/')[1]) || {}).r || {}).length), 'записи других книг не тронуты');
     ok(SHAPE.chd(d), 'вид записи прежний');
