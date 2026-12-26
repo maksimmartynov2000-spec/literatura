@@ -8,7 +8,7 @@
 // - Прежняя копия остаётся до следующего обновления: открытая страница прежней версии найдёт в ней свои тексты.
 // - Копию на устройстве стёрли (целиком или частично) — при открытии с интернетом она докачивается сама (repair).
 // - Когда новая версия включена, страница узнаёт об этом по событию controllerchange (src/update.js).
-const BUILD = '2026-12-26·04ebe05d';
+const BUILD = '2026-12-26·71d43931';
 // Все файлы сайта, кроме самого sw.js. './' — это index.html. Добавили картинку — впишите: 'img/cat.png'.
 const FILES = ['./', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable-512.png', 'apple-touch-icon.png'];
 // Тексты книг. Список ставит tools/build.py — руками не править.
@@ -18,8 +18,9 @@ const TEXTS = [
   'books-data/otcy-i-deti.d390e36b268a.json',
   'books-data/bespridannica.14902d0002f1.json',
   'books-data/oblomov.72a354bff8d6.json',
-  'books-data/ionych.9a8fea17d5ae.json',
-  'books-data/chelovek-v-futlyare.06e30f803247.json',
+  'books-data/ionych.b51c1c0f4e33.json',
+  'books-data/chelovek-v-futlyare.061130250eec.json',
+  'books-data/levsha.24a208752106.json',
 ];
 
 // Адрес github.io общий для всех приложений, поэтому имя копии берём из адреса приложения. Вручную не прописывать.
