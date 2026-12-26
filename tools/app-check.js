@@ -9,6 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const ROOT = path.resolve(__dirname, '..'), OUT = path.join(ROOT, '.work', 'app');
 const only = ((process.argv.find((a) => a.startsWith('only=')) || '').slice(5) || 'view,read,test,misc,add,vers,versview').split(',');
+const ONEB = (process.argv.find((a) => a.startsWith('book=')) || '').slice(5); // для vers: только эта книга
 let fails = 0;
 const ok = (c, what) => { console.log((c ? '  ✓ ' : '  ✗ ') + what); if (!c) fails++; };
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -227,13 +228,17 @@ const server = http.createServer((q, r) => {
   }
 
   if (only.includes('vers')) {
-    console.log('Три пересказа от начала до конца:');
+    // каждая книга с пересказами; сколько в ней чего — считаем по текстам, у «Что делать?» числа закреплены
+    const inText = (book, ver) => { const l = fs.readFileSync(path.join(ROOT, 'books', book, `read-${ver}.txt`), 'utf8').split('\n').map((x) => x.trim()).filter((x) => x && !x.startsWith('//')); return [l.filter((x) => !/^([#?=]|[+-] )/.test(x)).length, l.filter((x) => /^\? /.test(x)).length, l.filter((x) => x.startsWith('?>')).length]; };
+    const VB = fs.readdirSync(path.join(ROOT, 'books')).filter((d) => fs.existsSync(path.join(ROOT, 'books', d, 'read-short.txt')) && (!ONEB || d === ONEB));
+    for (const BK of VB) {
+    console.log(`Три пересказа от начала до конца: ${BK}`);
     await Promise.all(['short', 'mid', 'full'].map(async (ver) => {
-      const p = await open(), V = await p.evaluate((v) => window.__app.BOOK['chto-delat'].vers[v].b, ver), norm = (s) => s.replace(/[{}«»„“]/g, '').replace(/\s+/g, ' ').trim();
-      const T = await p.evaluate(() => window.__app.BOOKS.find((b) => b.vers).discuss), bad = [], cnt = { t: 0, u: 0, g: 0, d: 0 }, miss = [], places = {};
-      await p.act('book', '[data-book="chto-delat"]'); await p.act('ver', `[data-ver="${ver}"]`); await p.act('ch', `[data-ch="${V.chapters[0].id}"]`);
+      const p = await open(), V = await p.evaluate(([k, v]) => window.__app.BOOK[k].vers[v].b, [BK, ver]), norm = (s) => s.replace(/[{}«»„“]/g, '').replace(/\s+/g, ' ').trim();
+      const T = await p.evaluate((k) => window.__app.BOOKS.find((b) => b.id === k).discuss, BK), bad = [], cnt = { t: 0, u: 0, g: 0, d: 0 }, miss = [], places = {};
+      await p.act('book', `[data-book="${BK}"]`); await p.act('ver', `[data-ver="${ver}"]`); await p.act('ch', `[data-ch="${V.chapters[0].id}"]`);
       for (const [ci, c] of V.chapters.entries()) {
-        if ((await p.text('.ch-head h1')) !== norm(c.title)) bad.push('не та глава ' + c.id);
+        if (norm(await p.text('.ch-head h1')) !== norm(c.title)) bad.push('не та глава ' + c.id);
         for (;;) {
           if (await p.locator('.feed .opt:not([disabled])').count()) {
             const id = await p.locator('.feed .q').last().getAttribute('data-self'), x = c.items.find((i) => i.id === id), right = (cnt.u + cnt.g) % 3 !== 1;
@@ -255,10 +260,11 @@ const server = http.createServer((q, r) => {
         const d = await p.locator('.disc li').allTextContents(); if (!eq(d.map(norm), (T[c.id] || []).map(norm))) bad.push(c.id + ': «К уроку»'); cnt.d += d.length;
         if (ci < V.chapters.length - 1) await p.act('ch');
       }
-      const want = { short: [50, 8, 2], mid: [150, 25, 6], full: [500, 79, 24] }[ver];
-      ok(!bad.length && eq([cnt.t, cnt.u, cnt.g], want) && cnt.d === 13, `«${V.name}»: тезисов ${cnt.t}, вопросов ${cnt.u}, угадаек ${cnt.g}, «К уроку» ${cnt.d} — все показаны слово в слово` + (bad.length ? ' — ' + bad.slice(0, 5).join('; ') : ''));
-      if (ver === 'full') ok([0, 1, 2, 3].every((k) => places[k] > 8), 'верный вариант стоит на разных местах: ' + JSON.stringify(places));
-      await p.act('back'); ok(await p.locator('.list .done, .list [aria-label*="прочит"], .list .tick').count() === 9 || await p.evaluate(() => window.__app.BOOK['chto-delat'].read.count()) === 9, 'все 9 глав прочитаны');
+      const want = inText(BK, ver), D = Object.values(T).flat().length;
+      if (BK === 'chto-delat' && (!eq(want, { short: [50, 8, 2], mid: [150, 25, 6], full: [500, 79, 24] }[ver]) || D !== 13)) bad.push('тексты «Что делать?» изменились: ' + want);
+      ok(!bad.length && eq([cnt.t, cnt.u, cnt.g], want) && cnt.d === D && D >= V.chapters.length, `«${V.name}»: тезисов ${cnt.t}, вопросов ${cnt.u}, угадаек ${cnt.g}, «К уроку» ${cnt.d} — все показаны слово в слово` + (bad.length ? ' — ' + bad.slice(0, 5).join('; ') : ''));
+      if (ver === 'full') ok([0, 1, 2, 3].every((k) => places[k] >= cnt.u / 12), 'верный вариант стоит на разных местах: ' + JSON.stringify(places));
+      await p.act('back'); ok(await p.locator('.list .done, .list [aria-label*="прочит"], .list .tick').count() === V.chapters.length || await p.evaluate((k) => window.__app.BOOK[k].read.count(), BK) === V.chapters.length, `все ${V.chapters.length} глав прочитаны`);
       ok((await p.text('.self')).includes(`Верно с первого раза: ${cnt.u - miss.length} из ${cnt.u}.`) && (miss.length === 0 || (await p.text('.self')).includes(`(${miss.length})`)), 'счёт по ходу чтения — без угадаек');
       if (miss.length) { await p.act('fix'); for (let k = 0; k < miss.length; k++) { await p.locator('.opt[data-o="0"]').click(); await p.act('cq-next'); } await p.act('back'); ok(/Все ошибки исправлены/.test(await p.text('.self')) && (await p.text('.self')).includes(`${cnt.u - miss.length} из ${cnt.u}`), 'повторили ошибки — исправлены, счёт «с первого раза» прежний'); }
       // тест: вопросы по порядку, из ошибки — к эпизоду перед вопросом
@@ -274,10 +280,11 @@ const server = http.createServer((q, r) => {
         await p.act('test-next');
       }
       ok(!no.length && (await p.text('.score')) === `${V.test.length - w} из ${V.test.length}`, `тест: ${V.test.length} вопросов, из каждой ошибки — к эпизоду перед вопросом` + (no.length ? ' — ' + no.slice(0, 4).join('; ') : ''));
-      ok(await p.evaluate((v) => window.__app.BOOK['chto-delat'].all.every((x) => x.b.vid === v || (!x.read.started() && !x.quiz.st)) && !window.__app.BOOK.nekrasov.read.started(), ver), 'другие пересказы и другая книга не тронуты');
+      ok(await p.evaluate(([k, v]) => window.__app.BOOK[k].all.every((x) => x.b.vid === v || (!x.read.started() && !x.quiz.st)) && window.__app.BOOKS.every((b) => { const x = window.__app.BOOK[b.id]; return b.id === k || (x.all || [x]).every((y) => !y.read.started() && !y.quiz.st); }), [BK, ver]), 'другие пересказы и другие книги не тронуты');
       await p.act('back'); await p.act('tab', '[data-tab="read"]'); await p.act('reset'); await p.act('reset-yes');
-      ok(await p.evaluate(() => { const x = window.__app.BOOK['chto-delat']; return !x.read.started() && x.quiz.fin(); }), 'начать заново — чтение с начала, итог теста цел'); await p.done();
+      ok(await p.evaluate((k) => { const x = window.__app.BOOK[k]; return !x.read.started() && x.quiz.fin(); }, BK), 'начать заново — чтение с начала, итог теста цел'); await p.done();
     }));
+    }
 
     console.log('Пересказы: место, экраны, заставка:');
     let p = await open(); await p.act('book', '[data-book="chto-delat"]'); await p.act('ver', '[data-ver="mid"]'); await p.act('ch', '[data-ch="G2"]'); await p.pick(0); await p.act('more');
@@ -295,13 +302,13 @@ const server = http.createServer((q, r) => {
     ok(await p.evaluate(() => window.appScreen.restore({ view: 'read', book: 'chto-delat', ch: 'G1', ver: 'нет' }) === false && window.appScreen.restore({ view: 'read', book: 'chto-delat', ch: 'G1' }) === false), 'незнакомый пересказ — пропускаем'); await p.done();
     // длинная глава: лента не подвисает
     p = await open(); const ms = await p.evaluate(() => { const X = window.__app.BOOK['chto-delat']; X.ver = 'full'; const R = X.read, c = R.CH[R.idx.G3]; while (!R.done(c)) { const q = R.pending(c); if (q) R.answer(q.id, 0); else R.more(c); } document.querySelector('[data-a="book"][data-book="chto-delat"]').click(); const t = performance.now(); document.querySelector('[data-a="ch"][data-ch="G3"]').click(); document.body.offsetHeight; return Math.round(performance.now() - t); }); ok(ms < 400 && await p.locator('.th').count() === 170, `глава в 170 тезисов открылась за ${ms} мс`); await p.done();
-    await Promise.all([[393, 852], [320, 568], [852, 393], [744, 1133], [1194, 834]].map(async ([w, h]) => {
+    for (const BK of VB) await Promise.all([[393, 852], [320, 568], [852, 393], [744, 1133], [1194, 834]].map(async ([w, h]) => {
       const res = await Promise.all([1, 2, 3, 4, 5, 6].map(async (n) => {
-        const s = await open({ w, h, splash: 1, scheme: n % 2 ? 'light' : 'dark' }); await s.evaluate(() => { window.__app.store.set('book', 'chto-delat'); }); await s.goto(url + '?scene=' + n); await s.waitForTimeout(200);
-        const r = await s.evaluate(() => { const c = document.querySelector('.sp-page').getBoundingClientRect(), v = document.querySelector('.sp-src').getBoundingClientRect(), a = document.querySelector('.sp-art').getBoundingClientRect(); return /Что делать/.test(document.getElementById('splash').textContent) && c.top >= 0 && c.bottom <= innerHeight && c.right <= innerWidth && v.bottom <= c.bottom && a.bottom <= c.bottom && a.height > 40 && window.appBusy(); });
-        await s.waitForTimeout(3500); await s.screenshot({ path: path.join(OUT, `v-splash-${w}-${n}.png`) }); await s.done(); return r;
+        const s = await open({ w, h, splash: 1, scheme: n % 2 ? 'light' : 'dark' }); const name = await s.evaluate((k) => { window.__app.store.set('book', k); return window.__app.BOOKS.find((b) => b.id === k).title; }, BK); await s.goto(url + '?scene=' + n); await s.waitForTimeout(200);
+        const r = await s.evaluate((ttl) => { const c = document.querySelector('.sp-page').getBoundingClientRect(), v = document.querySelector('.sp-src').getBoundingClientRect(), a = document.querySelector('.sp-art').getBoundingClientRect(); return document.querySelector('.sp-title').textContent === ttl && c.top >= 0 && c.bottom <= innerHeight && c.right <= innerWidth && v.bottom <= c.bottom && a.bottom <= c.bottom && a.height > 40 && window.appBusy(); }, name);
+        await s.waitForTimeout(3500); await s.screenshot({ path: path.join(OUT, `v-splash-${BK}-${w}-${n}.png`) }); await s.done(); return r;
       }));
-      ok(res.every(Boolean), `заставка ${w}×${h}: 6 сцен помещаются` + (res.every(Boolean) ? '' : ' ' + res));
+      ok(res.every(Boolean), `заставка «${BK}» ${w}×${h}: 6 сцен помещаются` + (res.every(Boolean) ? '' : ' ' + res));
     }));
   }
 

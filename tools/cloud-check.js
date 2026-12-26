@@ -25,7 +25,7 @@ let fails = 0;
 (async () => {
   await new Promise((a) => server.listen(0, '127.0.0.1', a));
   const org = `http://127.0.0.1:${server.address().port}`, br = await chromium.launch();
-  const srv = () => mock({ codes: [A, B], off: [OFF], apps: ['nkz', 'nkt', 'chd'], max: { nkz: 4000, nkt: 4000, chd: 10000 } });
+  const srv = () => mock({ codes: [A, B], off: [OFF], apps: ['nkz', 'nkt', 'chd', 'oid', 'bsp', 'obl'], max: { nkz: 4000, nkt: 4000, chd: 10000, oid: 10000, bsp: 10000, obl: 10000 } });
   const rec = (S, app, code = A) => { const d = S.db[code + '/' + app]; return d ? JSON.parse(zlib.inflateSync(Buffer.from(d.data, 'base64url')).toString()) : null; };
   // устройство; kind: new | read | test. ctx — открыть в том же браузере. skew — на сколько мс врут часы
   const dev = async (S, kind = 'new', o = {}) => {
@@ -209,15 +209,21 @@ let fails = 0;
 
   // ---------- книга в нескольких пересказах ----------
   const V3 = ['short', 'mid', 'full'];
+  // книги с пересказами: папка, запись в облаке, [тезисы, вопросы в чтении вместе с угадайками, вопросы теста] по текстам
+  const FULL = fs.readdirSync(path.join(ROOT, 'books')).filter((d) => fs.existsSync(path.join(ROOT, 'books', d, 'read-short.txt'))).map((d) => {
+    const f = (n) => fs.readFileSync(path.join(ROOT, 'books', d, n), 'utf8').split('\n').map((x) => x.trim()).filter((x) => x && !x.startsWith('//'));
+    const want = V3.map((v) => { const l = f(`read-${v}.txt`); return [l.filter((x) => !/^([#?=]|[+-] )/.test(x)).length, l.filter((x) => x[0] === '?').length, l.filter((x) => /^\? /.test(x)).length]; });
+    return [d, f('book.txt').find((x) => x.startsWith('облако:')).split(':')[1].trim(), want];
+  });
   // прочитать главу пересказа; good(номер вопроса) — какой вариант выбрать; times — сколько раз «Дальше»
   const vRead = (p, v, ch, o = 0, times = 999) => p.evaluate(([id, h, a, m]) => { const R = window.__app.BOOK['chto-delat'].vers[id].read, c = R.CH[R.idx[h]]; while (m-- && !R.done(c)) { const q = R.pending(c); if (q) R.answer(q.id, a); else R.more(c); } }, [v, ch, o, times]);
   const vQuiz = (p, v, k, o = 0, start = true) => p.evaluate(([id, m, a, s]) => { const Z = window.__app.BOOK['chto-delat'].vers[id].quiz; if (s) Z.start(Z.Q.map((q, j) => j)); while (m--) { if (Z.st.ans[Z.cur] !== undefined) Z.next(); Z.order(Z.cur); Z.answer(a); } }, [v, k, o, start]);
   const vReset = (p, v) => p.evaluate((id) => window.__app.BOOK['chto-delat'].vers[id].read.reset(), v);
   const srt = (o) => Object.fromEntries(Object.entries(o || {}).sort(([x], [y]) => (x < y ? -1 : 1)));
   // чтение в одном виде для нового и прежнего приложения: { пересказ: { r: открыто тезисов, a: ответы, f: исправленные, p: место } }
-  const vGot = async (p) => {
-    const x = await p.evaluate(() => {
-      const X = window.__app.BOOK && window.__app.BOOK['chto-delat'], out = {};
+  const vGot = async (p, bk = 'chto-delat') => {
+    const x = await p.evaluate((k0) => {
+      const X = window.__app.BOOK && window.__app.BOOK[k0], out = {};
       for (const v of ['short', 'mid', 'full']) {
         if (X) {
           const { read: R, quiz: Z, key } = X.vers[v], S = R.S(), pos = window.__app.store.get(key + 'pos', null);
@@ -228,7 +234,7 @@ let fails = 0;
         }
       }
       return out;
-    });
+    }, bk);
     for (const v in x) { x[v].r = srt(x[v].r); x[v].a = srt(x[v].a); }
     return x;
   };
@@ -325,21 +331,22 @@ let fails = 0;
     await vRead(a, 'short', 'G1'); await sync(a); ok(rec(S, 'chd').t.short.r.G1 === 5 && await state(a) === 'ok,ok', 'вводить код снова не нужно: новая книга подключилась к нему сама');
   });
 
-  part('16. Полная запись пересказов', async (ok, D) => {
-    const S = srv(), p = await D(S); await login(p); await p.evaluate(() => { window.__app.store.set('book', 'chto-delat'); });
+  for (const [BK, REC, want] of FULL) part(`16. Полная запись пересказов: ${REC}`, async (ok, D) => {
+    const S = srv(), p = await D(S); await login(p); await p.evaluate((k) => { window.__app.store.set('book', k); }, BK);
     // всё руками (нажатия по кнопкам): три пересказа, каждый — с ошибками, повторением ошибок и тестом; время идёт как у живого читателя
-    for (const v of V3) await p.evaluate(async (ver) => {
-      const click = (s) => { const e = document.querySelector('#app ' + s); if (!e) throw Error('нет кнопки ' + s); e.click(); }, has = (s) => document.querySelector('#app ' + s), X = window.__app.BOOK['chto-delat'], tick = (s) => { window.__skew += Math.round(s * (0.3 + Math.random()) * 1000); };
+    for (const v of V3) await p.evaluate(async ([bk, ver]) => {
+      const click = (s) => { const e = document.querySelector('#app ' + s); if (!e) throw Error('нет кнопки ' + s); e.click(); }, has = (s) => document.querySelector('#app ' + s), X = window.__app.BOOK[bk], tick = (s) => { window.__skew += Math.round(s * (0.3 + Math.random()) * 1000); };
       const pick = (good) => { tick(20); click(`.opt:not([disabled])[data-o="${good ? 0 : 1 + Math.floor(Math.random() * 3)}"]`); };
-      while (window.__app.UI.view !== 'home') click('[data-a="back"]'); click('[data-a="book"][data-book="chto-delat"]'); click(`[data-a="ver"][data-ver="${ver}"]`);
+      while (window.__app.UI.view !== 'home') click('[data-a="back"]'); click(`[data-a="book"][data-book="${bk}"]`); click(`[data-a="ver"][data-ver="${ver}"]`);
       for (const c of X.read.CH) { tick(60000); click(`[data-a="ch"][data-ch="${c.id}"]`); for (;;) { if (has('.feed .opt:not([disabled])')) pick(Math.random() < 0.6); else if (has('[data-a="more"]')) { tick(60); click('[data-a="more"]'); } else break; } click('[data-a="back"]'); }
       if (has('[data-a="fix"]')) { click('[data-a="fix"]'); while (has('.opt:not([disabled])')) { pick(true); click('[data-a="cq-next"]'); } click('[data-a="back"]'); }
       click('[data-a="tab"][data-tab="test"]'); click('[data-a="test-all"]'); while (window.__app.UI.view === 'q') { pick(Math.random() < 0.6); click('[data-a="test-next"]'); }
-    }, v);
-    await sync(p); const d = rec(S, 'chd'), len = S.db[A + '/chd'].data.length, x = await vGot(p); console.log(`   chd ${len} знаков из 10000`);
-    ok(V3.every((v, k) => Object.values(x[v].r).reduce((s, y) => s + y, 0) === [50, 150, 500][k] && Object.keys(x[v].a).length === [10, 31, 103][k] && Object.keys(x[v].q).length === [8, 25, 79][k]) && Object.values(d.q).every((q) => q.done), 'пройдено всё: 700 тезисов, 144 вопроса в чтении, 112 в тестах'); ok(len <= 9000, 'запись помещается с запасом');
-    const q = await D(S); await login(q); const y = await vGot(q); ok(eq(only(x, 'r', 'a', 'f', 'q'), only(y, 'r', 'a', 'f', 'q')), 'чистое устройство получает всё'); await act(q, 'book', '[data-book="chto-delat"]'); await shot(q, 'vse-proydeno');
-    const c = await D(S, 'chd'); await login(c); ok(eq(only(await vGot(c), 'r', 'a', 'f'), only(x, 'r', 'a', 'f')), 'прежнее приложение читает полную запись');
+    }, [BK, v]);
+    await sync(p); const d = rec(S, REC), len = S.db[A + '/' + REC].data.length, x = await vGot(p, BK); console.log(`   ${REC} ${len} знаков из 10000`);
+    ok(V3.every((v, k) => eq([Object.values(x[v].r).reduce((s, y) => s + y, 0), Object.keys(x[v].a).length, Object.keys(x[v].q).length], want[k])) && Object.values(d.q).every((q) => q.done), 'пройдено всё: ' + JSON.stringify(want)); ok(len <= 9000, 'запись помещается с запасом');
+    const q = await D(S); await login(q); const y = await vGot(q, BK); ok(eq(only(x, 'r', 'a', 'f', 'q'), only(y, 'r', 'a', 'f', 'q')), 'чистое устройство получает всё'); await act(q, 'book', `[data-book="${BK}"]`); await shot(q, 'vse-proydeno-' + REC);
+    ok(eq(Object.keys(S.db).filter((k) => S.db[k]), [A + '/' + REC]) || Object.keys(S.db).every((k) => k === A + '/' + REC || !Object.keys((rec(S, k.split('/')[1]) || {}).r || {}).length), 'записи других книг не тронуты');
+    if (REC === 'chd') { const c = await D(S, 'chd'); await login(c); ok(eq(only(await vGot(c), 'r', 'a', 'f'), only(x, 'r', 'a', 'f')), 'прежнее приложение читает полную запись'); }
   });
 
   part('8. Полная запись помещается', async (ok, D) => {

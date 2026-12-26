@@ -309,8 +309,8 @@ function sheetHtml(kind) {
       <div class="seg" role="group" aria-label="Тема">${[['auto', 'Как в системе'], ['light', 'Светлая'], ['dark', 'Тёмная']].map(([k, t]) => `<button type="button" data-theme-set="${k}" aria-pressed="${theme === k}">${t}</button>`).join('')}</div>
       <div class="stack">${btn('close', 'Готово')}</div>`;
   }
-  const b = cur().b, old = b.vid ? kind === 'reset' && b.oldApp && 'в&nbsp;прежнем приложении' : (b.oldRead || b.oldTest) && 'в&nbsp;прежних приложениях';
-  const everywhere = CLOUD.on() ? ` <b>на&nbsp;всех устройствах с&nbsp;вашим личным кодом${old ? ', в&nbsp;том числе ' + old : ''}</b>` : '';
+  const b = cur().b;
+  const everywhere = CLOUD.on() ? ` <b>на&nbsp;всех устройствах с&nbsp;вашим личным кодом</b>` : '';
   if (kind === 'reset' && b.vid) return `${grip}<h2>Начать «${esc(b.name)}» заново?</h2><p>Прочитанное и&nbsp;ответы по&nbsp;ходу чтения в&nbsp;этом пересказе сотрутся${everywhere}. Тест и&nbsp;другие пересказы останутся как есть.</p>
     <div class="stack">${btn('reset-yes', 'Начать заново', 'wide danger')}${btn('close', 'Отмена', 'wide sec')}</div>`;
   if (kind === 'reset') return `${grip}<h2>Начать чтение заново?</h2><p>Прочитанное и&nbsp;ответы на&nbsp;вопросы после глав сотрутся${everywhere}. Общий тест останется как есть.</p>
