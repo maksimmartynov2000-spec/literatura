@@ -253,7 +253,7 @@ q { quotes: "«" "»" "„" "“"; font-style: italic; }
 .offer { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 2px 12px; background: var(--accent-soft); font-size: 15px; }
 .offer button { min-height: 44px; min-width: 44px; padding: 0 10px; border: 0; background: none; color: var(--accent); font: 600 15px/1.2 var(--sans); cursor: pointer; }
 .offer svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
-.th.new { animation: fadein .45s ease both; }
+.th.new { animation: fadein .18s ease both; }
 @keyframes fadein { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .th.new { animation: none; } .prog i, .bar-p i { transition: none; } }
 
@@ -295,7 +295,17 @@ q { quotes: "«" "»" "„" "“"; font-style: italic; }
 .verdict.bad { color: var(--bad); }
 .why { font-size: 17px; margin: 0; }
 
-.more { margin: 8px 0 0; }
+/* «Дальше» — всегда внизу экрана */
+.wrap.has-step { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
+.step {
+  position: fixed; z-index: 5; left: 0; right: 0; bottom: 0;
+  padding: 10px max(20px, env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  background: var(--barbg); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-top: 1px solid var(--line);
+}
+.step-in { max-width: 660px; margin: 0 auto; display: flex; align-items: center; gap: 14px; }
+.step-n { flex: none; min-width: 74px; font-size: 15px; line-height: 1.2; color: var(--muted); }
+.step .btn { flex: 1; min-height: 54px; user-select: none; -webkit-user-select: none; }
+.step .btn:disabled { background: var(--line); color: var(--muted); cursor: default; opacity: 1; }
 .chend { margin-top: 18px; }
 .next-k { display: block; font-size: 15px; font-weight: 500; opacity: .85; }
 
@@ -366,6 +376,7 @@ html.lock { overflow: hidden; }
   left: 50%;
   bottom: calc(24px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
+  width: max-content;
   max-width: calc(100% - 40px);
   background: var(--text);
   color: var(--bg);
@@ -378,6 +389,7 @@ html.lock { overflow: hidden; }
   z-index: 70;
 }
 #toast.on { opacity: 1; }
+#toast.up { bottom: calc(90px + env(safe-area-inset-bottom)); }
 
 @media (min-width: 700px) {
   .hero h1 { font-size: 54px; }
@@ -387,6 +399,10 @@ html.lock { overflow: hidden; }
 
 /* ===== личный код (блок рисует cloudBox из cloud.js) и «дочитали дальше на другом устройстве» ===== */
 .cl { margin-top: 18px; }
+#cl.bye { height: 0 !important; margin-top: 0; padding-top: 0; padding-bottom: 0; border-width: 0; opacity: 0; overflow: hidden; transition: all .3s ease; }
+#sheet .cl { margin: 22px 0 18px; }
+.note { margin: 0 0 14px; font-size: 16px; color: var(--muted); }
+.note .btn.ghost { padding: 6px 0; font-size: 16px; text-decoration: underline; text-underline-offset: 3px; }
 .cl h4 { font-family: var(--sans); font-size: 15px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); margin: 0 0 8px; }
 .cl p { margin: 0 0 10px; }
 .cl .muted { color: var(--muted); font-size: 16px; }

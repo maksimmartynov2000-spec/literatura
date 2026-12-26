@@ -10,7 +10,8 @@ const ICON = {
   aa: '<span class="aa" aria-hidden="true">А<small>а</small></span>'
 };
 // cq: { ch, list, i, ord, ans } — проход по вопросам главы; peek: { ch, th, from: экран, куда вернуться }
-const UI = { view: 'home', book: null, tab: 'read', ch: null, cq: null, peek: null, sheet: null, fresh: 0 };
+// hold — глава, в которой только что открыли последний тезис: её конец («К уроку», вопросы) покажет ещё одно «Дальше»
+const UI = { hold: null, view: 'home', book: null, tab: 'read', ch: null, cq: null, peek: null, sheet: null };
 const VIEWS = { home: viewHome, book: viewBook, read: viewRead, peek: viewPeek, cq: viewCq, q: viewQ, end: viewEnd, wait: viewWait };
 const WITH_TEXT = ['read', 'peek', 'cq', 'q', 'end']; // экраны, которым нужен текст книги
 const cur = () => BOOK[UI.book];
@@ -38,7 +39,6 @@ const snap = () => (UI.view === 'wait' ? WAIT.snap : { view: UI.view, book: UI.b
 
 function draw() {
   VIEWS[UI.view]();
-  UI.fresh = 0;
   if (UI.view === 'wait') return;
   if (UI.view === 'book') TEXT.need(UI.book); // пока выбирают главу, текст уже берётся
   store.set('ui', snap());
@@ -94,7 +94,7 @@ function viewWait() {
 function go(view, o) {
   leave();
   const was = UI.view, book = UI.book;
-  Object.assign(UI, o, { view });
+  Object.assign(UI, { hold: null }, o, { view });
   if (!fits(UI)) UI.view = UI.book ? 'book' : 'home';
   AT = null;
   draw();
@@ -113,7 +113,7 @@ function redraw() {
 // из облака пришло новое
 function refresh() {
   const a = document.activeElement;
-  if (a && a.matches('input')) return; // вводят код — экран перерисуется после входа
+  if ((a && a.matches('input')) || $('.cl-f button[disabled]')) return; // вводят код или входят — экран перерисуется после входа
   if (UI.view === 'cq') return;
   if (UI.view === 'q' && cur().quiz.st && cur().quiz.st.done) { go('end'); return; }
   redraw();
@@ -165,11 +165,37 @@ function viewHome() {
   app.innerHTML = `<div class="wrap"><header class="hero"><div class="hero-top"><span class="kicker">Полка</span>
       <button type="button" class="ic" data-a="settings" aria-label="Настройки">${ICON.aa}</button></div>
       <h1>Литература</h1><p class="sub">Книги в&nbsp;тезисах и&nbsp;тесты к&nbsp;ним.</p></header>
+    <div id="cl-note" role="status"></div>
     ${BOOKS.map((b) => choiceHtml(BOOK[b.id])).join('')}
     <section class="shelf">${cards}</section>
-    ${CLOUDS.length ? '<section class="card cl" id="cl"></section>' : ''}
+    ${CLOUDS.length && !CLOUD.on() ? '<section class="card cl" id="cl"></section>' : ''}
     <p class="foot">Версия ${esc(VERSION)} · <button type="button" class="btn ghost" data-a="checkupd">проверить обновление</button></p></div>`;
-  if (CLOUDS.length) cloudBox($('#cl'), CLOUD, { ico: ICON.cloud, done: () => redraw() });
+  cloudNote();
+  if ($('#cl')) cloudBox($('#cl'), CLOUD, { ico: ICON.cloud, done: cloudIn });
+}
+// ---------- личный код: пока не вошли — карточка внизу полки, вошли — раздел в настройках ----------
+function cloudNote() { // тихая строка на полке
+  const e = $('#cl-note'), t = cloudTrouble();
+  if (e && e.dataset.t !== t) { e.dataset.t = t; e.innerHTML = t ? `<p class="note">${t} <button type="button" class="btn ghost" data-a="settings-code">Открыть настройки</button></p>` : ''; }
+}
+function cloudIn() { // вошли с полки: сказать, где теперь код, и плавно убрать карточку
+  toast('Готово, прогресс сохраняется. Личный код теперь в настройках', 5000);
+  const e = $('#cl');
+  if (!e || still()) { redraw(); return; }
+  if (e.contains(document.activeElement)) document.activeElement.blur(); // убрать клавиатуру
+  e.inert = true;
+  e.style.height = e.offsetHeight + 'px';
+  void e.offsetHeight;
+  e.classList.add('bye');
+  setTimeout(() => { if (e.isConnected) redraw(); }, 320);
+}
+function cloudSheet() { // раздел в настройках
+  const e = $('#cl-set');
+  if (e) cloudBox(e, CLOUD, { ico: ICON.cloud, done: (on) => {
+    redraw();
+    if (on) cloudSheet(); else { e.remove(); $('#sheet').focus({ preventScroll: true }); }
+    toast(on ? 'Готово, прогресс сохраняется' : 'Код отключён. Войти снова можно внизу полки', 4000);
+  } });
 }
 // после входа по коду: на устройстве и в облаке — разные прохождения теста
 const choiceHtml = (X) => X.all.map(choice1).join('');
@@ -270,13 +296,54 @@ function selfHtml(R, x) { // «Проверь себя» — вопрос по �
 }
 function viewRead() {
   const { read: R } = cur(), c = chOf(cur(), UI.ch);
-  if (!R.rev(c)) R.more(c); // первый кусок главы открыт сразу
-  const n = R.rev(c), items = c.items.slice(0, n), lastT = items.filter((x) => x.k === 't').pop();
-  const total = R.CH[R.CH.length - 1].items.filter((x) => x.k === 't').pop().n;
-  const tail = R.pending(c) ? '' : n < c.items.length ? `<div class="more">${btn('more', 'Дальше')}</div>` : chEndHtml(c);
-  app.innerHTML = `${bar(shortOf(c), `${cur().b.vid ? esc(cur().b.name) + ' · ' : R.done(c) ? 'прочитана · ' : ''}${cur().b.vid ? '' : 'тезис '}${lastT.n} из ${total}`, R.share(c), true)}<div class="wrap">
+  if (!R.rev(c)) R.more(c); // первый тезис главы открыт сразу
+  const items = c.items.slice(0, R.rev(c)), step = stepOf(c);
+  app.innerHTML = `${bar(shortOf(c), whereHtml(c), R.share(c), true)}<div class="wrap${step ? ' has-step' : ''}">
     <div class="ch-head"><span class="ch-k">${esc(c.kick || cur().b.parts[c.part].title)}</span><h1>${esc(c.title)}</h1></div>
-    <div class="feed">${items.map((x, i) => (x.k === 't' ? thHtml(x, UI.fresh && i >= UI.fresh ? ' new' : '') : selfHtml(R, x))).join('')}</div>${tail}</div>`;
+    <div class="feed">${items.map((x) => itemHtml(R, x)).join('')}</div>${step ? '' : chEndHtml(c)}</div>${step ? stepHtml(c) : ''}`;
+}
+const itemHtml = (R, x, cls) => (x.k === 't' ? thHtml(x, cls) : selfHtml(R, x));
+// под заголовком: сколько прочитано во всей книге
+function whereHtml(c) {
+  const { b, read: R } = cur(), last = c.items.slice(0, R.rev(c)).filter((x) => x.k === 't').pop(), total = R.CH[R.CH.length - 1].items.filter((x) => x.k === 't').pop().n;
+  return `${b.vid ? esc(b.name) + ' · ' : R.done(c) ? 'прочитана · ' : ''}${b.vid ? '' : 'тезис '}${last.n} из ${total}`;
+}
+// ---------- «Дальше» внизу экрана: одно нажатие — один тезис или вопрос ----------
+// 'more' — можно дальше, 'ask' — сначала ответить, '' — глава прочитана, кнопки нет
+const stepOf = (c) => { const R = cur().read; return R.pending(c) ? 'ask' : R.rev(c) < c.items.length || UI.hold === c.id ? 'more' : ''; };
+const stepNote = (c) => { const t = (l) => l.filter((x) => x.k === 't').length, R = cur().read; return R.pending(c) ? 'Выберите ответ' : of(t(c.items.slice(0, R.rev(c))), t(c.items)); };
+const stepHtml = (c) => `<div class="step"><div class="step-in"><span class="step-n">${stepNote(c)}</span><button type="button" class="btn" data-a="more"${stepOf(c) === 'ask' ? ' disabled' : ''}>Дальше</button></div></div>`;
+// нижний край видимого текста: верх кнопки или низ экрана
+const lowEdge = () => ($('.step') ? $('.step').getBoundingClientRect().top : window.innerHeight - (parseFloat(getComputedStyle(app).getPropertyValue('--safe-b')) || 0));
+// показать кусок целиком; выше экрана — с первой строки
+function showWhole(el, quick) {
+  const r = el.getBoundingClientRect(), top = barBottom() + 12, dy = Math.min(r.bottom + 16 - lowEdge(), r.top - top);
+  if (dy > 0 || r.top < top) window.scrollBy({ top: r.top < top ? r.top - top : dy, behavior: quick || still() ? 'instant' : 'smooth' });
+}
+function stepOn() {
+  const R = cur().read, c = chOf(cur(), UI.ch), n = R.rev(c);
+  if (UI.view !== 'read' || R.pending(c)) return;
+  AT = null;
+  let el;
+  if (n < c.items.length) {
+    R.more(c);
+    if (R.done(c)) UI.hold = c.id;
+    $('.feed').insertAdjacentHTML('beforeend', itemHtml(R, c.items[n], ' new'));
+    el = $('.feed').lastElementChild;
+    $('.bar-t span').innerHTML = whereHtml(c);
+    $('.bar-p i').style.width = (R.share(c) * 100).toFixed(1) + '%';
+    // кнопка остаётся та же: на ней фокус и палец
+    $('.step-n').innerHTML = stepNote(c);
+    $('.step .btn').disabled = stepOf(c) === 'ask';
+  } else {
+    if (UI.hold !== c.id) return;
+    UI.hold = null;
+    $('.step').remove(); $('.wrap').classList.remove('has-step');
+    $('.wrap').insertAdjacentHTML('beforeend', chEndHtml(c));
+    el = $('#chend');
+  }
+  showWhole(el);
+  posLater();
 }
 function nextChHtml(c, main) {
   const { b, read: R } = cur(), nx = R.CH[R.idx[c.id] + 1];
@@ -357,7 +424,7 @@ function sheetHtml(kind) {
       <div class="seg" role="group" aria-label="Размер текста">${[0, 1, 2].map((n) => `<button type="button" class="s${n}" data-fs="${n}" aria-pressed="${size === n}" aria-label="${['Мельче', 'Обычный', 'Крупнее'][n]}">А</button>`).join('')}</div>
       <p class="sample">${esc((BOOKS.find((b) => b.id === store.get('book', '')) || BOOKS[0]).title)}</p><h3>Тема</h3>
       <div class="seg" role="group" aria-label="Тема">${[['auto', 'Как в системе'], ['light', 'Светлая'], ['dark', 'Тёмная']].map(([k, t]) => `<button type="button" data-theme-set="${k}" aria-pressed="${theme === k}">${t}</button>`).join('')}</div>
-      <div class="stack">${btn('close', 'Готово')}</div>`;
+      ${CLOUD.on() ? '<section class="cl" id="cl-set"></section>' : ''}<div class="stack">${btn('close', 'Готово')}</div>`;
   }
   const b = cur().b;
   const everywhere = CLOUD.on() ? ` <b>на&nbsp;всех устройствах с&nbsp;вашим личным кодом</b>` : '';
@@ -380,6 +447,7 @@ function openSheet(kind) {
   if (gap > 0) document.body.style.paddingRight = gap + 'px';
   UI.sheet = kind;
   sh.innerHTML = sheetHtml(kind);
+  cloudSheet();
   sh.setAttribute('aria-label', $('h2', sh).textContent);
   $('#veil').hidden = false;
   sh.hidden = false;
@@ -400,7 +468,7 @@ function closeSheet() {
   if (b) b.focus({ preventScroll: true });
 }
 function sheetTab(e) { // Tab ходит по кругу внутри окна
-  const all = [...document.querySelectorAll('#sheet button')], a = document.activeElement, first = all[0], last = all[all.length - 1];
+  const all = [...document.querySelectorAll('#sheet button, #sheet input')], a = document.activeElement, first = all[0], last = all[all.length - 1];
   if (!$('#sheet').contains(a) || (e.shiftKey ? a === first || a === $('#sheet') : a === last)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
 }
 function holdPage(e) { // iPhone тянет страницу под окном, даже когда ей запрещено прокручиваться
@@ -476,16 +544,15 @@ for (const k of ['touchstart', 'wheel', 'keydown']) window.addEventListener(k, (
 // ===================== Действия =====================
 // После ответа на экране — вердикт с пояснением и, если помещается, кнопка перехода
 function showAnswer(q) {
-  const v = $('.verdict', q), next = $('[data-a="more"], [data-a="cq-next"], [data-a="test-next"]');
+  const v = $('.verdict', q), next = $('[data-a="cq-next"], [data-a="test-next"]');
   if (!v) return;
-  const safe = parseFloat(getComputedStyle(app).getPropertyValue('--safe-b')) || 0;
-  const low = (next || q).getBoundingClientRect().bottom + 24 + safe;
-  const dy = Math.min(Math.max(0, low - window.innerHeight), v.getBoundingClientRect().top - barBottom() - 12);
+  const low = (next || q).getBoundingClientRect().bottom + 24;
+  const dy = Math.min(Math.max(0, low - lowEdge()), v.getBoundingClientRect().top - barBottom() - 12);
   if (dy > 0) window.scrollBy({ top: dy, behavior: still() ? 'auto' : 'smooth' });
 }
 function answer(o, box, byKey) {
   const { read: R, quiz: Z } = cur(), self = box.dataset.self;
-  if (UI.view === 'read') R.answer(self, o);
+  if (UI.view === 'read') { R.answer(self, o); const c = chOf(cur(), UI.ch); if (R.done(c)) UI.hold = c.id; }
   else if (UI.view === 'cq') {
     const k = UI.cq.list[UI.cq.i];
     if (UI.cq.ans[k] !== undefined) return;
@@ -505,7 +572,7 @@ function openCh(id, back) { // back — вернуться туда, где чи
   const p = store.get(cur().key + 'pos', null);
   go('read', { ch: id });
   if (back && p && p.ch === id && p.at) goPlace(p.at);
-  else if (back && cur().vers) { const e = [...document.querySelectorAll('.feed .q')].find((q) => q.querySelector('.opt:not([disabled])')); if (e) goPlace({ id: e.id, d: 12 }); }
+  else if (back && $('.step') && $('.feed').children.length > 1) showWhole($('.feed').lastElementChild, true); // места не помним — к последнему открытому
   savePos();
 }
 function startCq(list) { // вопросы главы: без ответа, с ошибкой или все
@@ -538,17 +605,7 @@ const ACT = {
   again: waitAgain,
   cont(d) { if (d.book) UI.book = d.book; withText(() => { const R = cur().read; openCh(contCh(R).id, R.count() < R.CH.length); }); },
   ch: (d) => withText(() => openCh(d.ch, UI.view === 'book')),
-  more() {
-    const R = cur().read, c = chOf(cur(), UI.ch), n = R.rev(c);
-    if (R.pending(c)) return;
-    R.more(c);
-    UI.fresh = n;
-    AT = null;
-    draw();
-    const el = document.getElementById('t' + c.items[n].n);
-    if (el) el.scrollIntoView({ block: 'start', behavior: still() ? 'auto' : 'smooth' });
-    posLater();
-  },
+  more: stepOn,
   cq: (d) => startCq(d.list),
   'cq-next'() { go('cq', { cq: Object.assign({}, UI.cq, { i: UI.cq.i + 1 }) }); },
   peek(d) {
@@ -569,6 +626,7 @@ const ACT = {
   reset: () => openSheet('reset'),
   'reset-yes'() { closeSheet(); cur().read.reset(); cur().quiz.chReset(); store.del(cur().key + 'pos'); seen = ''; go('book', { tab: 'read' }); toast(cur().b.vid ? `«${cur().b.name}» — с самого начала` : 'Чтение — с самого начала'); },
   settings: () => openSheet('settings'),
+  'settings-code'() { openSheet('settings'); const e = $('#cl-set'); if (e) e.scrollIntoView({ block: 'end', behavior: 'instant' }); },
   close: closeSheet,
   checkupd() {
     if (!UPD_ON) { toast('Проверка работает только на сайте'); return; }
@@ -579,7 +637,7 @@ const ACT = {
 
 // Второе касание того же места сразу после смены экрана: под пальцем уже другая кнопка («Дальше» → вариант ответа). Такое пропускаем.
 const TAP = { t: -1e9, x: 0, y: 0 };
-const tapEcho = (e) => !window.__NOECHO && e.timeStamp - TAP.t < 350 && (e.detail === 0 || Math.hypot(e.clientX - TAP.x, e.clientY - TAP.y) < 48);
+const tapEcho = (e) => !window.__NOECHO && e.timeStamp - TAP.t < 300 && (e.detail === 0 || Math.hypot(e.clientX - TAP.x, e.clientY - TAP.y) < 48);
 const tapDone = (e) => { TAP.t = performance.now(); TAP.x = e.clientX; TAP.y = e.clientY; };
 document.addEventListener('click', (e) => {
   if (tapEcho(e)) return;
@@ -602,7 +660,23 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && UI.sheet) closeSheet();
   else if (e.key === 'Tab' && UI.sheet) sheetTab(e);
   else if (e.repeat && e.key === 'Enter' && e.target.closest('button')) e.preventDefault();
+  else stepKey(e);
 });
+// пробел, Enter, стрелки вправо и вниз — «Дальше». Низ последнего пункта ещё не виден (перечитывают выше или тезис длинный) — пробел и «вниз» прокручивают, как обычно
+function stepKey(e) {
+  const b = $('.step .btn');
+  if (UI.view !== 'read' || UI.sheet || splash.on() || !b || b.disabled || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || ![' ', 'Enter', 'ArrowRight', 'ArrowDown'].includes(e.key)) return;
+  const on = e.target.closest('button, input'), low = $('.feed').lastElementChild.getBoundingClientRect().bottom > lowEdge() + 1;
+  if (e.key === ' ' && on === b && low) { // «Дальше» нажимали мышью, и она осталась выбранной: пробел нажал бы её, а не прокрутил
+    e.preventDefault();
+    window.scrollBy({ top: (lowEdge() - barBottom()) * 0.85, behavior: still() ? 'instant' : 'smooth' });
+    return;
+  }
+  if (on && (e.key === ' ' || e.key === 'Enter')) return; // кнопка нажмётся сама
+  if ((e.key === ' ' || e.key === 'ArrowDown') && low) return;
+  e.preventDefault();
+  if (!e.repeat) stepOn();
+}
 $('#veil').addEventListener('click', (e) => { if (!tapEcho(e)) { closeSheet(); tapDone(e); } });
 
 // ===================== Запуск =====================

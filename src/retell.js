@@ -23,6 +23,8 @@ function makeRetell(b) {
 
   // прежнее приложение считает открытые тезисы, это — тезисы вместе с вопросами между ними
   const theses = (c, n) => c.items.slice(0, n).filter((i) => i.k === 't').length;
+  // открыто t тезисов с другого устройства. Вопрос после последнего из них открываем, только если на него ответили: иначе он выскочил бы сам, без «Дальше»
+  const opened = (c, t, ans) => { let n = 0, k = 0; while (n < c.items.length && (c.items[n].k === 'q' ? k < t || ans[c.items[n].id] !== undefined : k < t)) { if (c.items[n].k === 't') k++; n++; } return t > 0 ? n : 0; };
   const items = (c, t) => { let n = 0, k = 0; while (n < c.items.length && (c.items[n].k === 'q' || k < t)) { if (c.items[n].k === 't') k++; n++; } return t > 0 ? n : 0; };
 
   // ---------- прогресс прежнего приложения в этом же браузере: берём только новое, сброшенное здесь не возвращаем ----------
@@ -112,11 +114,11 @@ function makeRetell(b) {
         R.wipe(); store.del(x.key + 'pos'); ch = true;
       }
       const S = R.S();
-      for (const c of R.CH) { const n = items(c, y.r[c.id] || 0); if (n > (S.rev[c.id] || 0)) { S.rev[c.id] = n; ch = true; } }
       for (const q in y.a) {
         const [o, t] = ansOf(y.a[q]);
         if (S.ans[q] === undefined || (S.ans[q] !== o && t >= isTime(S.t[q]))) { S.ans[q] = o; S.t[q] = t; ch = true; }
       }
+      for (const c of R.CH) { const n = opened(c, y.r[c.id] || 0, S.ans); if (n > (S.rev[c.id] || 0)) { S.rev[c.id] = n; ch = true; } }
       for (const q of y.f) if (!S.fix[q]) { S.fix[q] = true; ch = true; }
       const pos = posGet(x);
       if (y.p && R.idx[y.p[0]] !== undefined && y.p[1] > 0 && posNewer(y.p, pos) && !(pos && pos[0] === y.p[0] && pos[1] === y.p[1])) { posSet(x, y.p); if (UI.book === b.id && UI.view === 'read' && X.ver === id) farther = y.p[1]; ch = true; }

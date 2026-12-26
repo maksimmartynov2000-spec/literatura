@@ -38,6 +38,7 @@ let toastTm = 0;
 function toast(text, ms) {
   const el = $('#toast');
   el.textContent = text;
+  el.classList.toggle('up', !!$('.step')); // не закрывать «Дальше»
   el.classList.add('on');
   clearTimeout(toastTm);
   toastTm = setTimeout(() => el.classList.remove('on'), ms || 2400);

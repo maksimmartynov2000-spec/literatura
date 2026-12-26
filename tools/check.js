@@ -355,7 +355,7 @@ const ok = (cond, what) => { console.log((cond ? '  ✓ ' : '  ✗ ') + what); i
     const c3 = await browser.newContext({ viewport: { width: 393, height: 852 } }); await c3.addInitScript(() => { window.__NOSPLASH = window.__NOECHO = true; });
     put('/v3/', 1); site.set('/v3/', v3.replace(RX_META, (_, a) => a + V(1))); site.set('/v3/sw.js', v3sw.replace(RX_BUILD, (_, a) => a + V(1)));
     const p = await open(c3, '/v3/'); await p.locator('[data-a="book"][data-book="oblomov"]').click(); await p.locator('[data-a="ver"][data-ver="full"]').click(); await p.locator('[data-a="ch"]').nth(1).click();
-    while (await p.locator('.feed .opt:not([disabled]), [data-a="more"]').count()) await p.locator('.feed .opt:not([disabled]), [data-a="more"]').first().click();
+    while (await p.locator('.feed .opt:not([disabled]), [data-a="more"]:not([disabled])').count()) await p.locator('.feed .opt:not([disabled]), [data-a="more"]:not([disabled])').first().click();
     await p.evaluate(() => { const e = document.querySelectorAll('.th')[12]; window.scrollTo(0, e.getBoundingClientRect().top + scrollY - 40); }); await p.waitForTimeout(500);
     const all = () => p.evaluate(() => JSON.stringify([window.__app.UI.ch, window.__app.UI.view, Object.entries(localStorage).filter(([k]) => /:b:/.test(k) && !/:pos$/.test(k)).sort()])), was = await all(), y = await p.evaluate(() => scrollY);
     put('/v3/', 2); await check(p); await till(p, 'found', V(2)); await vis(p, 'hidden'); const on = await till(p, 'build', V(2)); await p.waitForSelector('.th', { timeout: 4000 }).catch(() => {}); await p.waitForTimeout(200);
