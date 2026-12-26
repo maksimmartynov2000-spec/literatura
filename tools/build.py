@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
-"""Собирает index.html: каркас src/page.html + src/style.css + книги из books/ + скрипты из src/.
+"""Собирает сайт: index.html — каркас src/page.html + src/style.css + скрипты из src/ + «скелет» книг из books/;
+тексты книг — отдельно, файл на книгу: books-data/<книга>.<хэш>.json. Список этих файлов ставит в sw.js (строка TEXTS).
+
+Скелет — паспорт, заставка, названия глав, метки и номера, верные ответы, сколько вариантов: по нему считается прогресс,
+поэтому полка, список глав и облако работают и тогда, когда текста ещё нет. Хэш в имени — от содержимого файла:
+книга не менялась — имя прежнее, и приложения её заново не скачивают.
 
 Книга — папка books/<имя>/: book.txt (паспорт), read.txt (чтение), test.txt (тест), splash.txt (заставка, можно без неё).
 Книга в нескольких пересказах: вместо read.txt и test.txt — read-<пересказ>.txt и, если нужны вопросы к уроку, discuss.txt.
-Формат — docs/kak-dobavit-knigu.md. Перед сборкой каждая книга проверяется; есть ошибка — index.html не меняется.
+Формат — docs/kak-dobavit-knigu.md. Перед сборкой каждая книга проверяется; есть ошибка — ничего не меняется.
 
-Запуск:  python3 tools/build.py                 — проверить книги и собрать index.html (потом python3 tools/stamp.py)
-         python3 tools/build.py --check         — только проверить: книги без ошибок и index.html собран из них
-         python3 tools/build.py --books=папка --out=файл   — для проверок
+Запуск:  python3 tools/build.py                 — проверить книги и собрать сайт (потом python3 tools/stamp.py)
+         python3 tools/build.py --check         — только проверить: книги без ошибок и сайт собран из них
+         python3 tools/build.py --books=папка --out=файл   — для проверок (books-data — рядом с файлом)
 """
+import hashlib
 import json
 import re
 import sys
@@ -17,8 +23,48 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / 'src'
 META = re.compile(r'(<meta name="app-build" content=")([^"]*)(">)')
-SCRIPTS = ('base.js', 'splash.js', 'cloud.js', 'progress.js', 'retell.js', 'app.js', 'update.js')
-LIMIT_KB = 2200
+SCRIPTS = ('base.js', 'texts.js', 'splash.js', 'cloud.js', 'progress.js', 'retell.js', 'app.js', 'update.js')
+TEXTS = re.compile(r'^const TEXTS = \[.*?\];$', re.M | re.S)
+LIMIT_KB, LIMIT_TEXT_KB = 450, 1200
+
+
+def split(d):
+    """Книга → (скелет для index.html, тексты для отдельного файла). Обратно их складывает src/texts.js."""
+    def chapters(cs):
+        bone, text = [], []
+        for c in cs:
+            marks, run = [], 0
+            for x in c['items'] + [None]:
+                if x and x['k'] == 't':
+                    run += 1
+                    continue
+                if run:
+                    marks.append(str(run))
+                    run = 0
+                if x:
+                    marks.append(f"{x['id']}:{x['good']}/{len(x['opts'])}{'?' if x.get('guess') else ''}")
+            bone.append(dict({k: v for k, v in c.items() if k != 'items'}, items=' '.join(marks)))
+            text.append([([x['text'], x['quote']] if 'quote' in x else x['text']) if x['k'] == 't' else [x['text'], x['opts'], x['why']] for x in c['items']])
+        return bone, text
+
+    bone, text = {k: v for k, v in d.items() if k not in ('chapters', 'test', 'discuss', 'vers')}, {'id': d['id']}
+    if 'vers' in d:
+        bone['vers'], text['vers'] = [], {}
+        for v in d['vers']:
+            cs, text['vers'][v['id']] = chapters(v['chapters'])
+            # тексты вопросов теста — те же, что в чтении: второй раз не кладём
+            bone['vers'].append(dict(v, chapters=cs, test=[[q['ch'], q['id'], q['th'], q['to']] for q in v['test']]))
+    else:
+        bone['chapters'], text['chapters'] = chapters(d['chapters'])
+        bone['test'] = [[q['ch'], q.get('th', 0)] for q in d['test']]
+        text['test'] = [[q['text'], q['opts'], q['why']] for q in d['test']]
+    if 'discuss' in d:
+        text['discuss'] = d['discuss']
+    return bone, text
+
+
+def pack(x):
+    return json.dumps(x, ensure_ascii=False, separators=(',', ':'))
 
 NB = '\u00a0'
 SHORT = r'(?:[вксуоияаВКСУОИЯА]|не|на|но|по|за|из|от|до|об|во|ко|со|ни|Не|На|Но|По|За|Из|От|До|Об|Во|Ко|Со|Ни)'
@@ -322,7 +368,14 @@ def main():
             print('  ' + e)
         return 2
 
-    data = 'const BOOKS = ' + json.dumps(books, ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/') + ';'
+    bones, files = [], {}
+    for d in books:
+        bone, text = split(d)
+        body = pack(text).encode('utf-8')
+        bone['file'] = f"books-data/{d['id']}.{hashlib.sha256(body).hexdigest()[:12]}.json"
+        files[bone['file']] = body
+        bones.append(bone)
+    data = 'const BOOKS = ' + pack(bones).replace('</', '<\\/') + ';'
     js = '\n\n'.join((SRC / f).read_text(encoding='utf-8').rstrip() for f in SCRIPTS)
     if '</script' in js.lower():
         print('В скрипте есть «</script» — так страницу собирать нельзя')
@@ -339,16 +392,34 @@ def main():
     old = META.search(was)
     if old:  # метка остаётся прежней: её меняет tools/stamp.py, и только если изменилось содержимое
         out = META.sub(lambda m: m.group(1) + old.group(2) + m.group(3), out, count=1)
+    folder, sw = target.parent / 'books-data', target.parent / 'sw.js'
+    have = {f'books-data/{p.name}': p for p in folder.iterdir()} if folder.is_dir() else {}
+    js = sw.read_text(encoding='utf-8') if sw.exists() else None  # в проверках сборка бывает и без sw.js
+    if js is not None and len(TEXTS.findall(js)) != 1:
+        print('В sw.js должна быть ровно одна строка const TEXTS = […];')
+        return 2
+    new = js and TEXTS.sub(lambda m: 'const TEXTS = [\n' + ''.join(f"  '{f}',\n" for f in files) + '];', js)
     if '--check' in sys.argv:
-        print('index.html собран из исходников' if out == was else 'index.html устарел — запустите python3 tools/build.py')
-        return 0 if out == was else 1
+        fine = out == was and new == js and set(have) == set(files) and all(have[f].read_bytes() == files[f] for f in files)
+        print('сайт собран из исходников' if fine else 'сайт устарел — запустите python3 tools/build.py')
+        return 0 if fine else 1
+    folder.mkdir(exist_ok=True)
+    for f, body in files.items():
+        if f not in have or have[f].read_bytes() != body:
+            (target.parent / f).write_bytes(body)
+    for f in set(have) - set(files):  # тексты прежних сборок
+        have[f].unlink()
+    if new != js:
+        sw.write_text(new, encoding='utf-8')
     target.write_text(out, encoding='utf-8')
     kb = len(out.encode('utf-8')) / 1024
     for b in (dict(v, title=f'{b["title"]} {v["name"]}'.strip()) for b in books for v in b.get('vers', [dict(b, name='')])):
         print(f'{b["title"]}: глав {len(b["chapters"])}, тезисов {sum(x["k"] == "t" for c in b["chapters"] for x in c["items"])}, вопросов в тесте {len(b["test"])}')
     print(f'{target.name}: {kb:.0f} КБ')
-    if kb > LIMIT_KB:
-        print(f'Больше {LIMIT_KB} КБ — проверьте, что попало в сборку')
+    for f, body in files.items():
+        print(f'{f}: {len(body) / 1024:.0f} КБ')
+    if kb > LIMIT_KB or any(len(x) / 1024 > LIMIT_TEXT_KB for x in files.values()):
+        print(f'Больше предела ({LIMIT_KB} КБ для index.html, {LIMIT_TEXT_KB} КБ для текста книги) — проверьте, что попало в сборку')
         return 1
     return 0
 

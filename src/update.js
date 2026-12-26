@@ -64,7 +64,7 @@ function updGo() {
   if (location.search.slice(1) !== q) { try { history.replaceState(null, '', location.pathname + (q ? '?' + q : '') + location.hash); } catch (e) { /* не страшно */ } }
   if (!window.appUpdated || !back || Date.now() - back.at > 86400000) return;
   try {
-    if (back.screen && window.appScreen.restore(back.screen)) return; // вернулись к тому же абзацу — прокручивать не нужно
+    if (back.screen && window.appScreen.restore(back.screen, back.y)) return; // вернулись к тому же абзацу — прокручивать не нужно
   } catch (e) { /* не вышло — останется экран, который открыл boot() */ }
   window.scrollTo({ top: back.y || 0, behavior: 'instant' });
 })();
@@ -81,4 +81,4 @@ if (UPD_ON) {
 
 // для проверок (tools/)
 window.__upd = { get build() { return BUILD; }, get on() { return UPD_ON; }, get found() { return updNew; }, check: updCheck, busy: isBusy };
-window.__app = { UI, BOOK, BOOKS, CLOUD, CLOUDS, splash, store };
+window.__app = { UI, BOOK, BOOKS, CLOUD, CLOUDS, TEXT, splash, store };

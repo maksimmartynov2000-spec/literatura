@@ -1,6 +1,7 @@
 // ===================== Экраны =====================
 // home — полка; book — книга (tab: read или test); read — глава; peek — глава целиком «перечитать» (прогресс не меняет);
 // cq — вопросы после главы (или, с отметкой fix, повторение ошибок из чтения); q — вопрос общего теста; end — его итог.
+// wait — текст книги ещё не взят: ждём или «Нет связи». Сам по себе не запоминается: человек остаётся там, где был (WAIT.snap).
 const ICON = {
   back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>',
   list: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6.5h16M4 12h16M4 17.5h11"/></svg>',
@@ -10,7 +11,8 @@ const ICON = {
 };
 // cq: { ch, list, i, ord, ans } — проход по вопросам главы; peek: { ch, th, from: экран, куда вернуться }
 const UI = { view: 'home', book: null, tab: 'read', ch: null, cq: null, peek: null, sheet: null, fresh: 0 };
-const VIEWS = { home: viewHome, book: viewBook, read: viewRead, peek: viewPeek, cq: viewCq, q: viewQ, end: viewEnd };
+const VIEWS = { home: viewHome, book: viewBook, read: viewRead, peek: viewPeek, cq: viewCq, q: viewQ, end: viewEnd, wait: viewWait };
+const WITH_TEXT = ['read', 'peek', 'cq', 'q', 'end']; // экраны, которым нужен текст книги
 const cur = () => BOOK[UI.book];
 const chOf = (x, id) => x.read.CH[x.read.idx[id]];
 // у книги в пересказах глава может называться «Глава первая» и иметь заголовок; short — для узких мест
@@ -24,6 +26,7 @@ function fits(s) {
   const x = BOOK[s.book], has = (id) => x.read.idx[id] !== undefined;
   if (s.view === 'home') return true;
   if (!x || !VIEWS[s.view]) return false;
+  if (s.view === 'wait') return !!WAIT;
   if (s.view === 'read') return has(s.ch);
   if (s.view === 'peek') return isObj(s.peek) && has(s.peek.ch) && isObj(s.peek.from) && s.peek.from.view !== 'peek' && fits(s.peek.from);
   if (s.view === 'cq') return isObj(s.cq) && (s.cq.fix ? !!x.b.vid : has(s.cq.ch)) && Array.isArray(s.cq.list) && s.cq.list.length > 0 && s.cq.list.every((k) => isInt(k, 0, x.quiz.N - 1)) && isInt(s.cq.i, 0, s.cq.list.length) && isObj(s.cq.ord) && isObj(s.cq.ans);
@@ -31,15 +34,62 @@ function fits(s) {
   if (s.view === 'end') return x.quiz.fin();
   return true;
 }
-const snap = () => ({ view: UI.view, book: UI.book, tab: UI.tab, ch: UI.ch, cq: UI.cq, peek: UI.peek, ver: BOOK[UI.book] ? BOOK[UI.book].ver : undefined });
+const snap = () => (UI.view === 'wait' ? WAIT.snap : { view: UI.view, book: UI.book, tab: UI.tab, ch: UI.ch, cq: UI.cq, peek: UI.peek, ver: BOOK[UI.book] ? BOOK[UI.book].ver : undefined });
 
 function draw() {
   VIEWS[UI.view]();
   UI.fresh = 0;
+  if (UI.view === 'wait') return;
+  if (UI.view === 'book') TEXT.need(UI.book); // пока выбирают главу, текст уже берётся
   store.set('ui', snap());
   if (UI.book) store.set('book', UI.book);
   if (UI.book && UI.view !== 'home' && UI.view !== 'book' && cur().vers) cur().ver = cur().ver; // читают этот пересказ — он и остаётся открытым
 }
+// ---------- текст книги ещё не взят ----------
+// WAIT = { run: что сделать, когда он появится; from: экран, с которого уходили; snap: что вернуть, если приложение закроют; err: '' | 'net' | 'gone'; slow: ждём заметно долго }
+let WAIT = null;
+// сделать, когда текст открытой книги на месте. Он уже есть — сразу, без промежуточного экрана
+function withText(run, s) {
+  const id = UI.book;
+  if (TEXT.ok[id]) { run(); return true; }
+  leave();
+  const w = WAIT = { run, from: UI.view === 'wait' ? 'book' : UI.view, snap: s || snap(), err: '', slow: false, id };
+  UI.view = 'wait'; AT = null;
+  draw();
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  waitLoad(w);
+  return false;
+}
+async function waitLoad(w) {
+  const here = () => WAIT === w && UI.view === 'wait' && UI.book === w.id;
+  w.err = ''; w.slow = false;
+  setTimeout(() => { if (here() && !w.err) { w.slow = true; draw(); } }, 400); // с устройства текст берётся мгновенно — надписью не мигаем
+  const e = await TEXT.need(w.id);
+  if (!here()) return;
+  if (e) { w.err = e; draw(); return; }
+  WAIT = null; UI.view = w.from;
+  w.run();
+}
+// «Попробовать ещё раз». Файла на сайте уже нет — нужна новая версия приложения: она откроется на этом же месте
+async function waitAgain() {
+  const w = WAIT, gone = w.err === 'gone';
+  w.err = ''; w.slow = true; draw();
+  if (gone) {
+    await updCheck();
+    if (WAIT !== w || updGo()) return;
+  }
+  await waitLoad(w);
+  // страница сама взята из кэша браузера, а на сайте уже другая: открыть заново
+  if (gone && WAIT === w && w.err === 'gone' && UPD_ON && !navigator.serviceWorker.controller) location.reload();
+}
+window.addEventListener('online', () => { if (WAIT && UI.view === 'wait' && WAIT.err) waitAgain(); });
+function viewWait() {
+  const w = WAIT, b = cur().b;
+  app.innerHTML = `${bar(b.title, esc(b.author), 0)}<div class="wrap waiting">${w.err ? `<section class="card" role="alert"><h2 class="h">${w.err === 'net' ? 'Нет связи' : 'Не получилось открыть'}</h2>
+    <p>${w.err === 'net' ? 'Текста этой книги на&nbsp;устройстве ещё нет, а&nbsp;скачать его сейчас не&nbsp;получилось.' : 'Похоже, приложение как раз обновляется. Попробуйте ещё раз через минуту.'} Ваш прогресс на&nbsp;месте.</p>
+    <div class="stack">${btn('again', 'Попробовать ещё раз')}</div></section>` : w.slow ? '<p class="muted" role="status">Открываю книгу…</p>' : ''}</div>`;
+}
+
 // перейти на экран; o — что поменять в UI
 function go(view, o) {
   leave();
@@ -466,6 +516,7 @@ function startCq(list) { // вопросы главы: без ответа, с �
 }
 function back() {
   const v = UI.view;
+  if (v === 'wait') { const f = WAIT.from; WAIT = null; go(f === 'home' ? 'home' : 'book'); return; }
   if (v === 'peek') { const f = UI.peek.from; go(f.view, Object.assign({}, f, { peek: null })); window.scrollTo({ top: f.y || 0, behavior: 'instant' }); }
   else if (v === 'cq' && UI.cq.fix) go('book', { tab: 'read', cq: null });
   else if (v === 'cq') { go('read', { ch: UI.cq.ch, cq: null }); const e = $('#chend'); if (e) e.scrollIntoView({ block: 'center', behavior: 'instant' }); savePos(); }
@@ -481,11 +532,12 @@ const ACT = {
   tab: (d) => go('book', { tab: d.tab }),
   ver(d) { cur().ver = d.ver; draw(); window.scrollTo({ top: 0, behavior: 'instant' }); },
   // повторить ошибки из чтения: ответили верно — исправлена, счёт «с первого раза» не меняется
-  fix() { const l = UI.view === 'cq' ? UI.cq.list.filter((k) => UI.cq.ans[k]) : selfStats(cur()).bad; if (l.length) go('cq', { cq: { fix: 1, ch: null, list: l, i: 0, ord: {}, ans: {} } }); },
+  fix: () => withText(() => { const l = UI.view === 'cq' ? UI.cq.list.filter((k) => UI.cq.ans[k]) : selfStats(cur()).bad; if (l.length) go('cq', { cq: { fix: 1, ch: null, list: l, i: 0, ord: {}, ans: {} } }); }),
   'offer-go'(d) { const c = cur().read.CH.find((y) => y.items.some((i) => i.n === +d.k)); offerHide(); if (!c) return; go('read', { ch: c.id }); goPlace({ id: 't' + d.k, d: 12 }); savePos(); },
   'offer-no': offerHide,
-  cont(d) { if (d.book) UI.book = d.book; const R = cur().read; openCh(contCh(R).id, R.count() < R.CH.length); },
-  ch: (d) => openCh(d.ch, UI.view === 'book'),
+  again: waitAgain,
+  cont(d) { if (d.book) UI.book = d.book; withText(() => { const R = cur().read; openCh(contCh(R).id, R.count() < R.CH.length); }); },
+  ch: (d) => withText(() => openCh(d.ch, UI.view === 'book')),
   more() {
     const R = cur().read, c = chOf(cur(), UI.ch), n = R.rev(c);
     if (R.pending(c)) return;
@@ -506,13 +558,13 @@ const ACT = {
     if (el) goPlace({ id: el.id, d: 70 });
   },
   pick(d) { const X = BOOK[d.book]; (d.ver ? X.vers[d.ver] : X).quiz.pick(!!d.there); redraw(); },
-  'test-go': () => go('q'),
-  'test-res': () => go('end'),
+  'test-go': () => withText(() => go('q')),
+  'test-res': () => withText(() => go('end')),
   'test-next'() { const r = cur().quiz.next(); go(cur().quiz.st.done ? 'end' : 'q'); if (r === 'new') toast('Тест начали заново на другом устройстве', 4000); },
   'test-all'() { const Z = cur().quiz; if (Z.st && Z.count(Z.st)) openSheet('test-all'); else ACT['test-all-yes'](); },
   // «Повторить ошибки» — тоже новое прохождение; с кодом прежние ответы сотрутся и на других устройствах, поэтому спрашиваем
   'test-err'() { if (CLOUD.on()) openSheet('test-err'); else ACT['test-err-yes'](); },
-  'test-all-yes'() { if (UI.sheet) closeSheet(); cur().quiz.start(cur().quiz.Q.map((_, k) => k)); go('q'); },
+  'test-all-yes'() { if (UI.sheet) closeSheet(); withText(() => { cur().quiz.start(cur().quiz.Q.map((_, k) => k)); go('q'); }); },
   'test-err-yes'() { if (UI.sheet) closeSheet(); const w = cur().quiz.wrong(); if (w.length) { cur().quiz.start(w); go('q'); } },
   reset: () => openSheet('reset'),
   'reset-yes'() { closeSheet(); cur().read.reset(); cur().quiz.chReset(); store.del(cur().key + 'pos'); seen = ''; go('book', { tab: 'read' }); toast(cur().b.vid ? `«${cur().b.name}» — с самого начала` : 'Чтение — с самого начала'); },
@@ -555,34 +607,54 @@ $('#veil').addEventListener('click', (e) => { if (!tapEcho(e)) { closeSheet(); t
 
 // ===================== Запуск =====================
 // вернуть экран: из сохранения (запуск) или из прежней версии (обновление)
-function restore(s) {
+function restore(s, after) { // after — вернуть место; нужен, если текст книги ещё берётся
   if (!isObj(s)) return false;
   const X = BOOK[s.book];
   if (X && X.vers && s.view !== 'home') { if (!X.vers[s.ver]) return false; X.ver = s.ver; }
-  if (!fits(s)) return false;
-  for (const k of ['view', 'book', 'tab', 'ch', 'cq', 'peek']) if (s[k] !== undefined) UI[k] = s[k];
-  if (UI.tab !== 'test') UI.tab = 'read';
-  AT = null;
-  draw();
+  if (s.view === 'wait' || !fits(s)) return false;
+  const set = () => {
+    for (const k of ['view', 'book', 'tab', 'ch', 'cq', 'peek']) if (s[k] !== undefined) UI[k] = s[k];
+    if (UI.tab !== 'test') UI.tab = 'read';
+    AT = null;
+  };
+  if (WITH_TEXT.includes(s.view) && !TEXT.ok[s.book]) { // текст ещё берётся: экран и место вернём, когда он появится
+    UI.book = s.book; UI.tab = s.tab === 'test' ? 'test' : 'read'; UI.view = 'book';
+    withText(() => {
+      if (!fits(s)) { go('book'); return; } // пока ждали, из облака пришло другое
+      set(); draw();
+      if (after) after();
+      seeNow();
+    }, s);
+    return true;
+  }
+  set(); draw();
   return true;
+}
+// место, где читали эту главу
+function settle() {
+  const p = UI.view === 'read' && store.get(cur().key + 'pos', null);
+  if (p && p.ch === UI.ch && p.at) goPlace(p.at);
 }
 (() => {
   if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; // место возвращает приложение
   applyTheme(store.get('theme', 'auto'));
   applySize(store.get('size', 1));
-  if (!restore(store.get('ui', null))) { UI.view = 'home'; draw(); }
-  const p = UI.view === 'read' && store.get(cur().key + 'pos', null);
-  if (p && p.ch === UI.ch && p.at) goPlace(p.at);
-  seeNow();
+  if (!restore(store.get('ui', null), settle)) { UI.view = 'home'; draw(); }
+  if (UI.view !== 'wait') { settle(); seeNow(); }
   if (saveFail) toast('Не получается сохранять прогресс: возможно, включён частный режим браузера', 6000);
 })();
 
 // Обновляться нельзя: идёт заставка, открыто окно или прогресс не сохраняется (он только в памяти и пропал бы)
 window.appBusy = () => splash.on() || !!UI.sheet || saveFail;
 window.appScreen = {
-  save() { savePos(); return Object.assign(snap(), { at: takePlace() }); },
+  save() { savePos(); return UI.view === 'wait' ? snap() : Object.assign(snap(), { at: takePlace() }); },
   // true — место уже на экране; иначе прокрутку вернёт блок обновления
-  restore: (s) => { const ok = restore(s) && !!s.at && goPlace(s.at); seeNow(); return ok; }
+  restore(s, y) {
+    const place = () => !!s.at && goPlace(s.at);
+    if (!restore(s, () => { if (!place() && y) window.scrollTo({ top: y, behavior: 'instant' }); })) { seeNow(); return false; }
+    if (UI.view === 'wait') return true;
+    const ok = place(); seeNow(); return ok;
+  }
 };
 document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'visible') savePos(); });
 CLOUD.start();

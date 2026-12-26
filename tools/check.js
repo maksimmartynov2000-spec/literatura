@@ -11,13 +11,14 @@ const path = require('path');
 const ROOT = path.resolve(__dirname, '..');
 const WORK = path.join(ROOT, '.work');
 
-// Что лежит в репозитории, но самому приложению не нужно. Всё остальное должно быть в списке FILES в sw.js.
+// Что лежит в репозитории, но самому приложению не нужно. Всё остальное должно быть в списке FILES в sw.js, тексты книг — в TEXTS.
 const NOT_SITE = [/^sw\.js$/, /^(tools|src|books|docs)\//, /(^|\/)\./, /\.md$/i, /^LICENSE/i, /^CNAME$/];
 
 const PAGE = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
 const SW = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
 const RX_META = /(<meta name="app-build" content=")([^"]*)/, RX_BUILD = /^(const BUILD = ')([^']*)/m, RX_FILES = /^const FILES = \[([\s\S]*?)\];$/m;
 const FILES = [...((SW.match(RX_FILES) || [])[1] || '').matchAll(/(['"])(.+?)\1/g)].map((m) => m[2]);
+const RX_TEXTS = /^const TEXTS = \[([\s\S]*?)\];$/m, TEXTS = [...((SW.match(RX_TEXTS) || [])[1] || '').matchAll(/'(.+?)'/g)].map((m) => m[1]);
 
 // Сайт на время проверок — в памяти: адрес → содержимое. Приложения лежат в папках, как на github.io.
 const site = new Map();
@@ -25,16 +26,18 @@ let down = false; // «интернета нет»
 let slow = 0;     // на сколько мс задерживать файлы, которые качает sw.js (у них ?v= в адресе)
 const V = (n) => `2026-01-0${n}·${String(n).repeat(8)}`;
 const putPage = (app, n) => site.set(app, PAGE.replace(RX_META, (_, a) => a + V(n)));
-const putSw = (app, n, more = []) => site.set(app + 'sw.js', SW.replace(RX_BUILD, (_, a) => a + V(n)).replace(RX_FILES, () => 'const FILES = ' + JSON.stringify([...FILES, ...more]) + ';'));
+const putSw = (app, n, more = [], texts = TEXTS) => site.set(app + 'sw.js', SW.replace(RX_BUILD, (_, a) => a + V(n)).replace(RX_FILES, () => 'const FILES = ' + JSON.stringify([...FILES, ...more]) + ';').replace(RX_TEXTS, () => 'const TEXTS = ' + JSON.stringify(texts) + ';'));
+const asked = []; // тексты книг, за которыми приходили на сайт
 const put = (app, n, more) => {
-  for (const f of FILES) if (f !== './' && fs.existsSync(path.join(ROOT, f))) site.set(app + f, fs.readFileSync(path.join(ROOT, f)));
+  for (const f of [...FILES, ...TEXTS]) if (f !== './' && fs.existsSync(path.join(ROOT, f))) site.set(app + f, fs.readFileSync(path.join(ROOT, f)));
   putPage(app, n); putSw(app, n, more);
 };
 const TYPES = { js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp', json: 'application/json', webmanifest: 'application/manifest+json', txt: 'text/plain; charset=utf-8' };
 const server = http.createServer(async (req, res) => {
-  if (slow && req.url.includes('?v=')) await new Promise((r) => setTimeout(r, slow));
+  if (slow && /\?v=|\/books-data\//.test(req.url)) await new Promise((r) => setTimeout(r, slow));
   if (down) { req.socket.destroy(); return; }
   const p = decodeURIComponent(req.url.split('?')[0]).replace(/\/index\.html$/, '/');
+  if (p.includes('/books-data/')) asked.push(p.split('/').pop());
   if (!site.has(p)) { res.writeHead(404); res.end(); return; }
   // как GitHub Pages: браузеру разрешено держать файл 10 минут. В /fix/ — нельзя: иначе он откроет страницу без сети и без нашей копии
   res.writeHead(200, { 'Content-Type': TYPES[p.split('.').pop()] || 'text/html; charset=utf-8', 'Cache-Control': p.startsWith('/fix/') ? 'no-store' : 'max-age=600' });
@@ -53,13 +56,13 @@ const ok = (cond, what) => { console.log((cond ? '  ✓ ' : '  ✗ ') + what); i
   console.log('Файлы:');
   const repo = execFileSync('git', ['-c', 'core.quotePath=false', 'ls-files', '-co', '--exclude-standard', '-z'], { cwd: ROOT, encoding: 'utf8' })
     .split('\0').filter((f) => f && fs.existsSync(path.join(ROOT, f)) && !NOT_SITE.some((rx) => rx.test(f)));
-  const lost = repo.filter((f) => !FILES.includes(f === 'index.html' ? './' : f));
-  const extra = FILES.filter((f) => f !== './' && !repo.includes(f));
-  ok(lost.length === 0, 'все файлы сайта есть в списке FILES в sw.js' + (lost.length ? ' — нет: ' + lost.join(', ') : ''));
-  ok(extra.length === 0, 'в списке FILES нет лишнего' + (extra.length ? ' — лишние: ' + extra.join(', ') : ''));
+  const lost = repo.filter((f) => ![...FILES, ...TEXTS].includes(f === 'index.html' ? './' : f));
+  const extra = [...FILES, ...TEXTS].filter((f) => f !== './' && !repo.includes(f));
+  ok(lost.length === 0, 'все файлы сайта есть в списках FILES и TEXTS в sw.js' + (lost.length ? ' — нет: ' + lost.join(', ') : ''));
+  ok(extra.length === 0, 'в списках нет лишнего' + (extra.length ? ' — лишние: ' + extra.join(', ') : ''));
   let fresh = true;
   try { execFileSync('python3', [path.join(__dirname, 'build.py'), '--check']); } catch (e) { fresh = false; }
-  ok(fresh, 'книги без ошибок, index.html собран из исходников (python3 tools/build.py)');
+  ok(fresh, 'книги без ошибок, сайт собран из исходников (python3 tools/build.py)');
   const mark = (PAGE.match(RX_META) || [])[2];
   ok(mark && mark === (SW.match(RX_BUILD) || [])[2], `метка в index.html и sw.js одна и та же (${mark})`);
 
@@ -214,7 +217,7 @@ const ok = (cond, what) => { console.log((cond ? '  ✓ ' : '  ✗ ') + what); i
   const kept = await saved(page);
   ok(keys.every((k) => kept.includes(k)), 'сохранения на месте');
   ok(page.url() === origin + '/one/?class=7#part', 'адрес прежний, без служебной метки');
-  ok(eq(await caches_(page), ['app:/one/:' + V(2)]), 'прежняя копия удалена');
+  ok(eq(await caches_(page), ['app:/one/:' + V(1), 'app:/one/:' + V(2)]), 'прежняя копия остаётся до следующего обновления');
   await page.reload();
   ok(await updated(page, false), 'страницу перезагрузили — appUpdated снова false');
 
@@ -246,10 +249,11 @@ const ok = (cond, what) => { console.log((cond ? '  ✓ ' : '  ✗ ') + what); i
   console.log('Только целиком и одной версии:');
   putSw('/one/', 5); // sw.js уже новый, а страницу сервер отдаёт прежнюю
   await check(page); await page.waitForTimeout(1000);
-  ok(eq([await found(page), await caches_(page)], ['', ['app:/one/:' + V(4)]]), 'метки не совпали — работает прежняя версия');
+  const at4 = ['app:/one/:' + V(3), 'app:/one/:' + V(4)];
+  ok(eq([await found(page), await caches_(page)], ['', at4]), 'метки не совпали — работает прежняя версия');
   put('/one/', 5, ['img/проба 1.txt']); // файл из списка не скачивается
   await check(page); await page.waitForTimeout(1000);
-  ok(eq([await found(page), await caches_(page)], ['', ['app:/one/:' + V(4)]]), 'один файл не скачался — работает прежняя версия');
+  ok(eq([await found(page), await caches_(page)], ['', at4]), 'один файл не скачался — работает прежняя версия');
   site.set('/one/img/проба 1.txt', 'картинка');
   await check(page);
   ok(await till(page, 'found', V(5)), 'всё на месте — новая версия принята');
@@ -264,18 +268,18 @@ const ok = (cond, what) => { console.log((cond ? '  ✓ ' : '  ✗ ') + what); i
   put('/one/', 6);
   await check(page); await till(page, 'found', V(6)); await vis(page, 'hidden');
   ok(await till(page, 'build', V(6)), 'первое обновилось');
-  ok(eq(await caches_(page), [...others, 'app:/one/:' + V(6)].sort()), 'чужие копии целы');
+  ok(eq(await caches_(page), [...others, 'app:/one/:' + V(5), 'app:/one/:' + V(6)].sort()), 'чужие копии целы');
   put('/', 2);
   await check(root); await till(root, 'found', V(2)); await vis(root, 'hidden'); await till(root, 'build', V(2));
-  ok(eq(await caches_(page), ['app:/:' + V(2), 'app:/one-2/:' + V(1), 'app:/one/:' + V(6), 'чужая копия'].sort()), 'приложение в корне тоже чужого не трогает');
+  ok(eq(await caches_(page), ['app:/:' + V(1), 'app:/:' + V(2), 'app:/one-2/:' + V(1), 'app:/one/:' + V(5), 'app:/one/:' + V(6), 'чужая копия'].sort()), 'приложение в корне тоже чужого не трогает');
   ok(await same(two) && await build(two) === V(1), 'второе не заметило');
 
   console.log('Копию на устройстве стёрли:');
   put('/fix/', 1, ['img/a.txt']); site.set('/fix/img/a.txt', 'картинка');
   let fix = await open(ctx, '/fix/');
   const FIX = 'app:/fix/:' + V(1);
-  const HAVE = FILES.map((f) => '/fix/' + (f === './' ? '' : f)), ALL = [...HAVE, '/fix/img/a.txt'].sort(); HAVE.sort();
-  const inCopy = (p) => p.evaluate(async (n) => (await (await caches.open(n)).keys()).map((r) => new URL(r.url).pathname).sort(), FIX);
+  const DATA = TEXTS.map((f) => '/fix/' + f), HAVE = [...FILES.map((f) => '/fix/' + (f === './' ? '' : f)), ...DATA], ALL = [...HAVE, '/fix/img/a.txt'].sort(); HAVE.sort();
+  const inCopy = (p) => p.evaluate(async (n) => (await (await caches.open(n)).keys()).filter((r) => !r.url.endsWith('?done')).map((r) => new URL(r.url).pathname).sort(), FIX);
   const filled = async (p) => { for (let i = 0; i < 30; i++) { if (eq(await inCopy(p), ALL)) return true; await p.waitForTimeout(200); } return false; };
   const reopen = async (p) => { await p.close(); return open(ctx, '/fix/'); };
   const foreign = (await caches_(fix)).filter((k) => k !== FIX);
@@ -306,8 +310,57 @@ const ok = (cond, what) => { console.log((cond ? '  ✓ ' : '  ✗ ') + what); i
   ok(await build(fix) === V(1) && eq(await inCopy(fix), HAVE), 'на сайте другая версия — её файлы в копию не попадают');
   put('/fix/', 2, ['img/a.txt']);
   await check(fix); await till(fix, 'found', V(2)); await vis(fix, 'hidden');
-  ok(await till(fix, 'build', V(2)) && eq((await caches_(fix)).filter((k) => k.startsWith('app:/fix/')), ['app:/fix/:' + V(2)]), 'выкладка закончилась — обновилось как обычно');
+  ok(await till(fix, 'build', V(2)) && eq((await caches_(fix)).filter((k) => k.startsWith('app:/fix/')), [FIX, 'app:/fix/:' + V(2)]), 'выкладка закончилась — обновилось как обычно');
   await fix.close();
+
+  // ---------- тексты книг: в имени — хэш ----------
+  console.log('Тексты книг:');
+  const crypto = require('crypto');
+  put('/txt/', 1); asked.length = 0;
+  let txt = await open(ctx, '/txt/');
+  const T1 = 'app:/txt/:' + V(1), T2 = 'app:/txt/:' + V(2), names = TEXTS.map((f) => f.split('/').pop());
+  const books = (p, k) => p.evaluate(async (n) => (await (await caches.open(n)).keys()).map((r) => r.url).filter((u) => u.includes('/books-data/')).map((u) => u.split('/').pop()).sort(), k);
+  const chapter = (p, f) => p.evaluate((u) => fetch(u).then((r) => (r.ok ? r.text() : 'нет'), () => 'нет'), f);
+  ok(eq(await books(txt, T1), [...names].sort()), `первый запуск — на устройстве тексты всех книг (${names.length})`);
+  // в новой версии изменилась одна книга
+  const old = TEXTS[TEXTS.length - 1], body = site.get('/txt/' + old).toString() + ' ', now = old.replace(/[0-9a-f]{12}(?=\.json$)/, crypto.createHash('sha256').update(body).digest('hex').slice(0, 12)), next = [...TEXTS.slice(0, -1), now];
+  putPage('/txt/', 2); putSw('/txt/', 2, [], next); site.delete('/txt/' + old); site.set('/txt/' + now, body.slice(0, 5000)); asked.length = 0; // файл выложен не целиком
+  await check(txt); await txt.waitForTimeout(1200);
+  ok(eq([await found(txt), (await caches_(txt)).filter((k) => k.startsWith('app:/txt/'))], ['', [T1]]), 'содержимое не совпало с хэшем — новая версия не принята, работает прежняя');
+  site.set('/txt/' + now, body); asked.length = 0;
+  await check(txt); ok(await till(txt, 'found', V(2)), 'файл на месте — новая версия принята');
+  ok(asked.length > 0 && asked.every((f) => now.endsWith(f)), `скачана только изменённая книга, остальные взяты с устройства (${[...new Set(asked)].join(', ')})`);
+  ok(eq(await books(txt, T2), next.map((f) => f.split('/').pop()).sort()), 'в новой копии — все книги');
+  ok(await build(txt) === V(1) && (await chapter(txt, old)).length > 5000, 'открыта ещё прежняя версия, на сайте её файла нет — свой текст она берёт из прежней копии');
+  await vis(txt, 'hidden'); await till(txt, 'build', V(2)); ok((await chapter(txt, now)).length > 5000, 'обновилась — читает новый текст');
+  // файл в копии испорчен: в следующую версию он не попадёт
+  const bad = TEXTS[0]; await txt.evaluate(async ([k, u]) => { for (const n of await caches.keys()) if (n.startsWith('app:/txt/')) await (await caches.open(n)).put(new URL(u, location.href).href, new Response('{')); }, [T2, bad]);
+  putPage('/txt/', 3); putSw('/txt/', 3, [], next); await check(txt); await till(txt, 'found', V(3)); await vis(txt, 'hidden'); await till(txt, 'build', V(3));
+  ok(await chapter(txt, bad) === site.get('/txt/' + bad).toString(), 'испорченный файл с устройства не взят — скачан заново');
+  ok(eq((await caches_(txt)).filter((k) => k.startsWith('app:/txt/')), [T2, 'app:/txt/:' + V(3)]), 'копий на устройстве не больше двух');
+  // один текст стёрли — вернётся сам, даже если на сайте уже другая страница
+  await txt.evaluate(async (u) => { for (const n of await caches.keys()) if (n.startsWith('app:/txt/')) await (await caches.open(n)).delete(new URL(u, location.href).href); }, bad);
+  putPage('/txt/', 4); await txt.close(); txt = await open(ctx, '/txt/'); await txt.waitForTimeout(900);
+  ok((await books(txt, 'app:/txt/:' + V(3))).length === names.length, 'стёртый текст докачался сам'); await txt.close();
+  // без интернета — чтение; appScreen и appBusy здесь настоящие
+  const real = await browser.newContext({ viewport: { width: 393, height: 852 } }); await real.addInitScript(() => { window.__NOSPLASH = window.__NOECHO = true; });
+  put('/real/', 1); let rp = await open(real, '/real/'); down = true; await real.setOffline(true); await rp.close(); rp = await real.newPage(); await rp.goto(origin + '/real/');
+  const opened = []; for (const f of names) { const id = f.split('.')[0]; await rp.locator(`.btn[data-book="${id}"]`).first().click(); if (await rp.evaluate(() => window.__app.UI.view) === 'book') await rp.locator('[data-a="cont"]').click(); if (await rp.waitForSelector('.th', { timeout: 4000 }).then(() => true, () => false)) opened.push(id); while (await rp.evaluate(() => window.__app.UI.view) !== 'home') await rp.locator('[data-a="back"]').first().click(); }
+  ok(opened.length === names.length, `без интернета открываются все книги (${opened.length} из ${names.length})`);
+  // с версии 3 (тексты внутри страницы) — на новую: экран и место прежние
+  down = false; await real.setOffline(false); await real.close();
+  const v3 = git('show', '453aca1:index.html'), v3sw = git('show', '453aca1:sw.js');
+  if (!v3 || !v3sw) console.log('  – версии 3 нет в истории git: переход с неё не проверен');
+  else {
+    const c3 = await browser.newContext({ viewport: { width: 393, height: 852 } }); await c3.addInitScript(() => { window.__NOSPLASH = window.__NOECHO = true; });
+    put('/v3/', 1); site.set('/v3/', v3.replace(RX_META, (_, a) => a + V(1))); site.set('/v3/sw.js', v3sw.replace(RX_BUILD, (_, a) => a + V(1)));
+    const p = await open(c3, '/v3/'); await p.locator('[data-a="book"][data-book="oblomov"]').click(); await p.locator('[data-a="ver"][data-ver="full"]').click(); await p.locator('[data-a="ch"]').nth(1).click();
+    while (await p.locator('.feed .opt:not([disabled]), [data-a="more"]').count()) await p.locator('.feed .opt:not([disabled]), [data-a="more"]').first().click();
+    await p.evaluate(() => { const e = document.querySelectorAll('.th')[12]; window.scrollTo(0, e.getBoundingClientRect().top + scrollY - 40); }); await p.waitForTimeout(500);
+    const all = () => p.evaluate(() => JSON.stringify([window.__app.UI.ch, window.__app.UI.view, Object.entries(localStorage).filter(([k]) => /:b:/.test(k) && !/:pos$/.test(k)).sort()])), was = await all(), y = await p.evaluate(() => scrollY);
+    put('/v3/', 2); await check(p); await till(p, 'found', V(2)); await vis(p, 'hidden'); const on = await till(p, 'build', V(2)); await p.waitForSelector('.th', { timeout: 4000 }).catch(() => {}); await p.waitForTimeout(200);
+    ok(on && await all() === was && Math.abs(await p.evaluate(() => scrollY) - y) < 3, 'с версии 3 — на новую: та же глава, то же место, прогресс до знака'); await c3.close();
+  }
 
   console.log('Без интернета:');
   put('/one-2/', 2, ['img/проба 1.txt']); site.set('/one-2/img/проба 1.txt', 'картинка');

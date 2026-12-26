@@ -1,6 +1,6 @@
 // Проверка самого приложения: все экраны на iPhone, iPad и компьютере в обеих темах; книга от начала до конца;
-// вопросы после глав, ошибка → глава, общий тест, место чтения, заставка, окна.
-// Запуск: node tools/app-check.js        — всё; only=view | read | test | misc | add | vers | versview — часть (части можно запускать одновременно)
+// вопросы после глав, ошибка → глава, общий тест, место чтения, заставка, окна; тексты книг: медленная связь, нет связи, пропавший файл.
+// Запуск: node tools/app-check.js        — всё; only=view | read | test | misc | add | vers | versview | texts — часть (части можно запускать одновременно)
 // Снимки — в .work/app/
 const { chromium } = require('playwright');
 const { spawnSync } = require('child_process');
@@ -8,7 +8,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const ROOT = path.resolve(__dirname, '..'), OUT = path.join(ROOT, '.work', 'app');
-const only = ((process.argv.find((a) => a.startsWith('only=')) || '').slice(5) || 'view,read,test,misc,add,vers,versview').split(',');
+const only = ((process.argv.find((a) => a.startsWith('only=')) || '').slice(5) || 'view,read,test,misc,add,vers,versview,texts').split(',');
 const ONEB = (process.argv.find((a) => a.startsWith('book=')) || '').slice(5); // для vers: только эта книга
 let fails = 0;
 const ok = (c, what) => { console.log((c ? '  ✓ ' : '  ✗ ') + what); if (!c) fails++; };
@@ -16,10 +16,10 @@ const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 const TWO = path.join(ROOT, '.work', 'two');
 const server = http.createServer((q, r) => {
-  if (q.url.startsWith('/two/')) { const t = q.url.split('?')[0] === '/two/'; r.writeHead(t ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8' }); r.end(t ? fs.readFileSync(path.join(TWO, 'index.html')) : ''); return; }
+  if (q.url.startsWith('/two/')) { const f = path.join(TWO, q.url.split('?')[0].slice(5) || 'index.html'), t = fs.existsSync(f); r.writeHead(t ? 200 : 404, { 'Content-Type': f.endsWith('.json') ? 'application/json' : 'text/html; charset=utf-8' }); r.end(t ? fs.readFileSync(f) : ''); return; }
   const f = path.join(ROOT, q.url.split('?')[0].replace(/^\/lit\//, '').replace(/^$/, 'index.html'));
   if (!q.url.startsWith('/lit/') || !fs.existsSync(f)) { r.writeHead(404); r.end(); return; }
-  r.writeHead(200, { 'Content-Type': f.endsWith('.png') ? 'image/png' : f.endsWith('.js') ? 'text/javascript' : f.endsWith('manifest') ? 'application/manifest+json' : 'text/html; charset=utf-8' });
+  r.writeHead(200, { 'Content-Type': f.endsWith('.png') ? 'image/png' : f.endsWith('.js') ? 'text/javascript' : f.endsWith('.json') ? 'application/json' : f.endsWith('manifest') ? 'application/manifest+json' : 'text/html; charset=utf-8' });
   r.end(fs.readFileSync(f));
 });
 
@@ -30,10 +30,14 @@ const server = http.createServer((q, r) => {
   const open = async (o = {}) => {
     const ctx = await browser.newContext({ viewport: { width: o.w || 393, height: o.h || 852 }, colorScheme: o.scheme || 'light', hasTouch: true, serviceWorkers: 'block', reducedMotion: o.motion ? 'no-preference' : 'reduce' });
     await ctx.addInitScript((s) => { window.__NOSPLASH = !s; window.__NOECHO = true; }, !!o.splash);
-    const p = await ctx.newPage();
+    const p = await ctx.newPage(); p.setDefaultTimeout(10000);
     p.on('pageerror', (e) => errs.push(e.message));
     p.on('request', (r) => { if (!r.url().startsWith(url.replace('/lit/', '/'))) errs.push('запрос в сеть без кода: ' + r.url()); });
+    if (o.before) await o.before(p, ctx);
     await p.goto((o.two ? url.replace('/lit/', '/two/') : url) + (o.q || ''));
+    // остальным проверкам текст книг нужен сразу; как он загружается — часть texts (raw)
+    p.texts = () => p.evaluate(async () => { const T = window.__app.TEXT; await Promise.all(window.__app.BOOKS.map((b) => T.need(b.id))); });
+    if (!o.raw) { await p.texts(); const re = p.reload.bind(p); p.reload = async () => { await re(); await p.texts(); }; }
     p.act = (a, more = '') => p.locator(`[data-a="${a}"]${more}`).first().click();
     p.text = (s) => p.evaluate((q) => { const e = document.querySelector(q); return e && e.textContent.replace(/\s+/g, ' ').trim(); }, s);
     p.pick = (n) => p.locator(`#app .opt:not([disabled])[data-o="${n}"]`).first().click();
@@ -310,6 +314,52 @@ const server = http.createServer((q, r) => {
       }));
       ok(res.every(Boolean), `заставка «${BK}» ${w}×${h}: 6 сцен помещаются` + (res.every(Boolean) ? '' : ' ' + res));
     }));
+  }
+
+  if (only.includes('texts')) {
+    console.log('Тексты книг:');
+    // net: сколько мс задерживать текст, 'net' — нет связи, 404 — файла на сайте уже нет
+    const slow = (net) => async (p, ctx) => { p.net = net; p.asked = 0; await ctx.route('**/books-data/*.json', async (r) => { p.asked++; try { if (p.net === 'net') { await r.abort('internetdisconnected'); return; } if (p.net === 404) { await r.fulfill({ status: 404, body: '' }); return; } if (p.net) await new Promise((a) => setTimeout(a, p.net)); await r.continue(); } catch (e) { /* страницу закрыли */ } }); };
+    const saved = (p) => p.evaluate(() => JSON.stringify(Object.entries(localStorage).filter(([k]) => /:b:/.test(k)).sort()));
+    const isView = (p, v) => p.waitForFunction((x) => window.__app.UI.view === x, v, { timeout: 5000 }).then(() => true, () => false);
+    const card = (p) => p.waitForSelector('[data-a="again"]', { timeout: 5000 }).then(() => true, () => false);
+    const topOf = (p) => p.evaluate(() => { const b = document.querySelector('.bar').getBoundingClientRect().bottom, e = [...document.querySelectorAll('.th')].find((x) => x.getBoundingClientRect().bottom > b); return e && e.id; });
+    const bone = await open({ raw: 1, before: slow('net') });
+    ok(await bone.evaluate(() => window.__app.BOOKS.every((b) => (b.vers || [b]).every((v) => v.chapters.every((c) => c.items.every((x) => !x.text)) && v.test.every((q) => !q.text)))) && (await bone.text('#app')).includes('3 пересказа: 76, 169 и 501'), 'без текстов полка на месте, числа верные');
+    for (const x of await look(bone)) ok(false, x); await bone.done();
+
+    let p = await open({ raw: 1, before: slow(900) }); await p.act('cont', '[data-book="nekrasov"]');
+    ok(!(await p.locator('[role="status"].muted').count()) && (await p.ui()).view === 'wait', 'первые доли секунды — без надписи, чтобы не мигало');
+    await p.waitForTimeout(550); ok(/Открываю книгу/.test(await p.text('.wrap')), 'медленная связь — «Открываю книгу…»'); for (const x of await look(p)) ok(false, x);
+    ok(await isView(p, 'read') && await p.locator('.th').count() > 0, 'текст пришёл — глава открылась сама');
+    const n = p.asked; await p.act('back'); await p.act('ch', '[data-ch="c2"]'); ok((await p.ui()).view === 'read' && p.asked === n, 'второй раз — сразу, без загрузки');
+    ok(await p.evaluate(() => window.__app.BOOKS.filter((b) => window.__app.TEXT.ok[b.id]).map((b) => b.id).join()) === 'nekrasov', 'другие книги не загружаются'); await p.done();
+
+    // нет связи: человек остаётся на своём месте, прогресс цел
+    p = await open({ raw: 1, before: slow(0) }); await p.act('book', '[data-book="otcy-i-deti"]'); await p.act('ver', '[data-ver="mid"]'); const c1 = await p.locator('[data-a="ch"]').nth(1).getAttribute('data-ch');
+    await p.act('ch', `[data-ch="${c1}"]`); await isView(p, 'read'); while (await p.locator('.feed .opt:not([disabled])').count() || await p.locator('[data-a="more"]').count()) { if (await p.locator('.feed .opt:not([disabled])').count()) await p.pick(1); else await p.act('more'); }
+    await p.evaluate(() => { const e = document.querySelectorAll('.th')[5]; window.scrollTo(0, e.getBoundingClientRect().top + scrollY - document.querySelector('.bar').offsetHeight + 15); }); await p.waitForTimeout(500);
+    const at = await topOf(p), was = await saved(p); p.net = 'net'; await p.reload();
+    ok(await card(p) && /Нет связи/.test(await p.text('.wrap')), 'закрыли на главе, открыли без связи — «Нет связи»'); await p.screenshot({ path: path.join(OUT, 'net-svyazi.png') }); for (const x of await look(p)) ok(false, x);
+    ok(await saved(p) === was, 'прогресс не тронут'); await p.reload(); await card(p); ok(await saved(p) === was, 'и после ещё одного запуска');
+    await p.act('again'); ok(await card(p) && (await p.ui()).view === 'wait', '«Попробовать ещё раз», связи всё ещё нет — та же карточка');
+    const scr = await p.evaluate(() => window.appScreen.save()); ok(scr.view === 'read' && scr.ch === c1 && scr.ver === 'mid', 'обновление в это время запомнит главу, а не карточку');
+    p.net = 300; await p.act('again'); ok(await isView(p, 'read') && (await p.ui()).ch === c1 && await topOf(p) === at, `связь появилась — та же глава и тот же тезис (${at})`); ok(await saved(p) === was, 'прогресс прежний');
+    p.net = 'net'; await p.reload(); await card(p); await p.act('back'); ok((await p.ui()).view === 'book' && await saved(p) === was, '«Назад» — к списку глав'); await p.waitForTimeout(100);
+    p.net = 500; await p.act('ch', `[data-ch="${c1}"]`); await p.act('back'); await p.waitForTimeout(900); ok((await p.ui()).view === 'book', 'ушли, не дождавшись, — глава сама не открывается'); await p.done();
+
+    // обновление версии: место возвращается и тогда, когда текст ещё берётся
+    p = await open({ raw: 1, before: slow(0) }); await p.act('book', '[data-book="nekrasov"]'); await p.act('tab', '[data-tab="test"]'); await p.act('test-all'); await isView(p, 'q'); await p.pick(1); await p.act('peek'); await p.waitForTimeout(100);
+    const s = await p.evaluate(() => window.appScreen.save()), mark = await topOf(p); await p.evaluate((x) => { sessionStorage.setItem('app:/lit/:back', JSON.stringify({ screen: x, y: scrollY, at: Date.now() })); }, s); p.net = 400; await p.goto(url + '?app-v=1');
+    ok(await isView(p, 'peek') && await topOf(p) === mark, 'обновилось на «перечитать» — тот же экран и тезис'); await p.act('back'); ok((await p.ui()).view === 'q', 'и назад — к вопросу');
+    // тест не начинается, пока нет текста; прежнее прохождение не теряется
+    const q0 = await saved(p); p.net = 'net'; await p.goto(url); await card(p); await p.act('back'); await p.act('test-all'); await p.act('test-all-yes'); ok(await card(p) && await saved(p) === q0, '«Начать тест заново» без текста — прежние ответы целы');
+    p.net = 0; await p.evaluate(() => window.dispatchEvent(new Event('online'))); ok(await isView(p, 'q') && await saved(p) !== q0, 'связь вернулась — тест начался сам'); await p.done();
+
+    p = await open({ raw: 1, before: slow(404) }); await p.act('cont', '[data-book="nekrasov"]'); ok(await card(p) && /обновляется/.test(await p.text('.wrap')), 'файла на сайте уже нет — просим попробовать ещё раз'); p.net = 0; await p.act('again'); ok(await isView(p, 'read'), 'и открывается'); await p.done();
+    // чужой или обрезанный файл не принимаем
+    p = await open({ raw: 1, before: async (x, ctx) => { await ctx.route('**/books-data/*.json', (r) => r.fulfill({ status: 200, contentType: 'application/json', body: x.cut || '{"id":"nekrasov","chapters":[],"test":[]}' })); } }); await p.act('cont', '[data-book="nekrasov"]'); ok(await card(p), 'файл не от этой версии — не принят');
+    p.cut = '{"id":"nekrasov","chap'; await p.act('again'); ok(await card(p) && !(await p.evaluate(() => window.__app.TEXT.ok.nekrasov)), 'обрезанный файл — не принят'); await p.done();
   }
 
   if (only.includes('add')) {

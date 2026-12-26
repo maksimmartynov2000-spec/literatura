@@ -567,3 +567,6 @@ html.lock { overflow: hidden; }
   #splash *, #splash { animation: none !important; transition: none !important; }
 }
 #app { --safe-b: env(safe-area-inset-bottom); }
+
+/* текст книги ещё не взят */
+.waiting > :first-child { margin-top: 24px; }
