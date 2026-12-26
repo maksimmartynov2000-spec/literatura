@@ -12,7 +12,8 @@ fs.mkdirSync(WORK, { recursive: true });
 const git = (...a) => execFileSync('git', a, { maxBuffer: 1e8, stdio: ['ignore', 'pipe', 'pipe'] });
 const OLD = JSON.parse(fs.readFileSync(path.join(__dirname, 'old-apps.json'), 'utf8')), PAGE = fs.readFileSync(path.join(ROOT, 'index.html'));
 let ONE = null; try { ONE = git('-C', ROOT, 'show', '6b6f632:index.html'); } catch (e) { /* история git не вся */ } // версия 1: с неё обновляются
-const server = http.createServer((q, r) => { const u = q.url.split('?')[0], f = u.startsWith('/lit/books-data/') && path.join(ROOT, u.slice(5)), p = /[?&]one/.test(q.url) ? ONE : u === '/lit/' ? PAGE : f && fs.existsSync(f) ? fs.readFileSync(f) : null; r.writeHead(p ? 200 : 404, { 'Content-Type': f ? 'application/json' : 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); r.end(p); });
+let V3P = null; try { V3P = git('-C', ROOT, 'show', '453aca1:index.html'); } catch (e) { /* то же */ } // версия 3: глава открывалась кусками до вопроса
+const server = http.createServer((q, r) => { const u = q.url.split('?')[0], f = u.startsWith('/lit/books-data/') && path.join(ROOT, u.slice(5)), p = /[?&]one/.test(q.url) ? ONE : /[?&]v3/.test(q.url) ? V3P : u === '/lit/' ? PAGE : f && fs.existsSync(f) ? fs.readFileSync(f) : null; r.writeHead(p ? 200 : 404, { 'Content-Type': f ? 'application/json' : 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); r.end(p); });
 const A = 'TEST-2222', B = 'TEST-3333', OFF = 'TEST-4444', LIM = 3600, nap = (ms) => new Promise((r) => setTimeout(r, ms));
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 let fails = 0;
@@ -48,7 +49,7 @@ let fails = 0;
     }
     const p = await ctx.newPage(); p.setDefaultTimeout(6000); p.errs = []; p.on('pageerror', (e) => p.errs.push(String(e)));
     p.lay = async (x) => { await p.goto(org + '/pusto'); await p.evaluate((m) => { for (const k in m) localStorage.setItem(k, JSON.stringify(m[k])); }, x); };
-    p.start = async () => { await p.goto(org + '/lit/?app-v=1' + (o.one ? '&one' : '')); await p.texts(); await nap(200); };
+    p.start = async () => { await p.goto(org + '/lit/?app-v=1' + (o.one ? '&one' : o.v3 ? '&v3' : '')); await p.texts(); await nap(200); };
     p.texts = () => p.evaluate(async () => { const T = window.__app.TEXT; if (T) await Promise.all(window.__app.BOOKS.map((b) => T.need(b.id))); }); // как тексты загружаются, проверяет app-check
     const again = p.reload.bind(p); p.reload = async () => { await again(); await p.texts(); };
     if (o.keys) await p.lay(o.keys);
@@ -82,8 +83,8 @@ let fails = 0;
     ok(await login(p, 'TEST-22') === 'form' && !S.log.length, 'неполный код в сеть не уходит');
     ok(await login(p, 'TEST-9999') === 'code' && await login(p, OFF) === 'off', 'чужой и отключённый код не подходят');
     S.fail = 'net'; ok(await login(p) === 'net' && !await p.evaluate(() => window.__app.CLOUD.on()), 'нет связи — не вошли'); S.fail = null;
-    await p.reload(); await p.fill('.cl-in', 'test 2222'); await p.locator('.cl-f button').click(); await p.waitForSelector('.cl-st');
-    ok(await state(p) === 'ok,ok' && /Сохранено в облаке/.test(await p.textContent('.cl-st')), 'ввели код в поле — «Сохранено в облаке»'); await shot(p, 'kod');
+    await p.reload(); await p.fill('.cl-in', 'test 2222'); await p.locator('.cl-f button').click(); await p.waitForSelector('#cl', { state: 'detached' }); await act(p, 'settings');
+    ok(await state(p) === 'ok,ok' && /Прогресс сохраняется/.test(await p.textContent('#cl-set .cl-st')), 'ввели код в поле — «Прогресс сохраняется»'); await act(p, 'close');
     const r = rec(S, 'nkz'), t = rec(S, 'nkt');
     ok(r.v === 1 && r.r.c0[0] > 9 && eq(Object.keys(r).sort(), ['a', 'r', 'v', 'z']), 'чтение — в nkz, вид записи прежний');
     ok(t.v === 1 && Object.keys(t.q.ans).length === 3 && t.g.a[1][0] === 2 && eq(Object.keys(t).sort(), ['g', 'q', 'v']) && !('g' in t.q), 'тест — в nkt, ответы после глав — рядом с q');
@@ -147,7 +148,7 @@ let fails = 0;
       ok(y.done === 2 && x.done === 2 && x.g[2] === 3 && y.g[2] === 3, 'начали без кода, потом первый вход — прогресс устройства добавился, хотя код раньше сбрасывали');
     }
     { // на втором устройстве открыт старый вопрос
-      const S = srv(), a = await D(S), b = await D(S); await quiz(a, 3); await login(a); await login(b);
+      const S = srv(), a = await D(S), b = await D(S); await quiz(a, 3); await login(a); await login(b); await sync(a); await sync(b);
       await act(b, 'book'); await act(b, 'tab', '[data-tab="test"]'); await act(b, 'test-go'); const at = await b.textContent('.q-t');
       await a.evaluate(() => { const Z = window.__app.BOOK.nekrasov.quiz; Z.next(); Z.order(Z.cur); Z.answer(0); Z.next(); Z.order(Z.cur); Z.answer(1); }); await sync(a);
       await sync(b); ok(await b.textContent('.q-t') !== at, 'открытый вопрос решили на другом устройстве — сразу следующий');
@@ -183,7 +184,7 @@ let fails = 0;
 
   part('6. Отключить код, другой код', async (ok, D) => {
     const S = srv(), p = await D(S); await login(p); await read(p, 'c0'); await sync(p);
-    await p.reload(); await nap(300); await p.locator('text=Отключить код').first().click(); await shot(p, 'otklyuchit'); await p.evaluate(() => window.__app.CLOUD.out()); const w = S.log.length;
+    await p.reload(); await nap(300); await act(p, 'settings'); await p.locator('text=Отключить код').first().click(); await shot(p, 'otklyuchit'); await p.evaluate(() => window.__app.CLOUD.out()); const w = S.log.length;
     await read(p, 'c1'); await nap(1800); ok(S.log.length === w && (await got(p)).done === 2, 'отключили — прогресс на месте, запросов нет');
     ok(await login(p, B) === 'other' && !S.db[B + '/nkz'], 'другой код — сначала переспросили'); ok(await login(p, B, true) === '' && Object.keys(rec(S, 'nkz', B).r).length === 2, 'подтвердили — прогресс добавился к нему');
     ok(Object.keys(rec(S, 'nkz').r).length === 1, 'запись прежнего кода не тронута');
@@ -309,6 +310,44 @@ let fails = 0;
     await vRead(a, 'short', 'G1'); await sync(a); ok(rec(S, 'chd').t.short.r.G1 === 5 && await state(a) === 'ok,ok', 'вводить код снова не нужно: новая книга подключилась к нему сама');
   });
 
+  part('18. Личный код: на полке и в настройках', async (ok, D) => {
+    const S = srv(), card = (p) => p.locator('#cl').count(), note = (p) => p.locator('#cl-note').innerText().then((t) => t.trim()), cl = (p, k) => p.locator(`#cl-set [data-cl="${k}"]`).click(), wide = (p) => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+    const p = await D(S); ok(await card(p) === 1 && await note(p) === '', 'код не введён — карточка на полке'); await shot(p, 'polka-do'); await act(p, 'settings'); ok(!await p.locator('#cl-set').count(), 'в настройках раздела ещё нет'); await act(p, 'close');
+    await p.fill('.cl-in', 'TEST-9999'); await p.locator('.cl-f button').click(); await p.waitForSelector('.cl-msg.bad'); ok(await card(p) === 1 && /Такого личного кода нет/.test(await p.textContent('#cl')), 'код с ошибкой — карточка на месте и говорит об этом');
+    await p.fill('.cl-in', A); await p.locator('.cl-f button').click(); await p.waitForSelector('#cl', { state: 'detached' }); ok(/Личный код теперь в настройках/.test(await p.textContent('#toast')), 'вошли — карточки нет, сказано, где код'); await p.screenshot({ path: path.join(WORK, 'polka-voshli.png') });
+    await p.reload(); await nap(400); ok(!await card(p) && await note(p) === '' && !(await p.textContent('#app')).includes(A), 'после перезапуска на полке про код ничего'); await shot(p, 'polka-posle');
+    await act(p, 'settings'); const set = () => p.textContent('#cl-set'); ok(/Прогресс сохраняется/.test(await set()) && !(await set()).includes(A) && await wide(p), 'в настройках — состояние; самого кода не видно'); await p.screenshot({ path: path.join(WORK, 'nastroyki-kod.png') });
+    await cl(p, 'code'); ok((await set()).includes(A), '«Показать код» — показан'); await act(p, 'close'); await act(p, 'settings'); ok(!(await set()).includes(A), 'открыли заново — опять скрыт');
+    await cl(p, 'form'); await p.fill('#cl-set .cl-in', OFF); await p.locator('#cl-set .cl-f button').click(); await p.waitForSelector('#cl-set .cl-msg.bad'); ok(await p.evaluate(() => window.__app.CLOUD.on()), 'другой код не подошёл — прежний на месте'); await cl(p, 'back');
+    // нет связи: до суток — молчим, дольше — строка
+    S.fail = 'net'; await act(p, 'close'); await read(p, 'c0', 3); await sync(p); await nap(200); ok(await note(p) === '' && await p.evaluate(() => window.__app.store.get('clw', 0)) > 0, 'нет связи — на полке ничего');
+    await p.evaluate(() => { window.__skew += 23 * 36e5; }); await sync(p); await nap(100); ok(await note(p) === '', 'через 23 часа — ничего');
+    await p.evaluate(() => { window.__skew += 2 * 36e5; }); await sync(p); await nap(100); ok(/больше суток не сохраняется/.test(await note(p)) && await wide(p), 'больше суток — строка на полке'); await shot(p, 'polka-sutki');
+    await act(p, 'settings-code'); ok(await p.locator('#cl-set').isVisible(), 'ссылка из строки ведёт к разделу в настройках'); await act(p, 'close'); S.fail = null; await sync(p); await nap(100); ok(await note(p) === '' && !await p.evaluate(() => window.__app.store.get('clw', 0)), 'сохранилось — строки нет');
+    // отключили
+    await act(p, 'settings'); await cl(p, 'out'); await cl(p, 'yes'); ok(await card(p) === 1 && !await p.locator('#cl-set').count(), 'отключили — карточка вернулась, раздела в настройках нет'); await act(p, 'close'); await p.reload(); ok(await card(p) === 1, 'и после перезапуска');
+    // код перестал приниматься; вошли ещё в прежней версии; прошлая неудача не мигает при запуске
+    const q = await D(S); await q.evaluate((c) => window.__app.store.set('c:nkz:cloud', { code: c, was: 'x', w: 1, d: 1 }), OFF); await q.reload(); await nap(400); ok(!await card(q) && /Личный код отключён/.test(await note(q)), 'код отключён — карточки нет, строка на полке есть'); await q.close();
+    const o = await D(S, { v3: 1 }); await login(o); await o.goto(org + '/lit/?app-v=1'); await o.texts(); await nap(300); ok(!await card(o) && await o.evaluate(() => window.__app.CLOUD.on()), 'вошли в версии 3 — после обновления карточки сразу нет');
+    await o.evaluate(() => { const s = window.__app.store, c = s.get('c:nkz:cloud'); s.set('c:nkz:cloud', Object.assign(c, { d: 1, e: 'net' })); s.set('clw', Date.now() - 3 * 864e5); }); let blink = false; const again = o.reload(); for (let k = 0; k < 20; k++) { blink = blink || /суток/.test(await o.textContent('#app').catch(() => '')); await nap(20); } await again; await nap(300); ok(!blink && await note(o) === '', 'три дня назад не сохранилось, теперь связь есть — строка не мигает');
+  });
+
+  if (!V3P) console.log('– версии 3 нет в истории git: общий код с ней не проверен');
+  else part('17. Версия 3 (кусками) и новая (по тезису) на одном коде', async (ok, D) => {
+    const S = srv(), a = await D(S), b = await D(S, { v3: 1 }); await login(a); await login(b);
+    // k нажатий «Дальше»; вопросы — верно
+    const go = (p, bk, v, ch, k) => p.evaluate(([i, w, h, m]) => { const X = window.__app.BOOK[i], R = (w ? X.vers[w] : X).read, c = R.CH[R.idx[h]]; while (m--) { const q = R.pending(c); if (q) R.answer(q.id, q.good); else R.more(c); } }, [bk, v, ch, k]);
+    const at = (p, bk, v, ch) => p.evaluate(([i, w, h]) => { const X = window.__app.BOOK[i], R = (w ? X.vers[w] : X).read, c = R.CH[R.idx[h]], o = c.items.slice(0, R.rev(c)); return [o.filter((x) => x.k === 't').length, o.filter((x) => x.k === 'q' && R.S().ans[x.id] !== undefined).length, R.done(c)]; }, [bk, v, ch]);
+    const len = await a.evaluate(() => window.__app.BOOK.oblomov.vers.full.read.CH[0].items.length);
+    await go(a, 'nekrasov', '', 'c0', 2); await go(a, 'oblomov', 'full', 'o1', 2); await sync(a); const same0 = await a.evaluate(() => JSON.stringify(window.__app.BOOK.oblomov.vers.full.read.S().rev)); await sync(a); ok(await a.evaluate(() => JSON.stringify(window.__app.BOOK.oblomov.vers.full.read.S().rev)) === same0, 'облако само вопрос не открывает'); await sync(b);
+    ok(eq(await at(b, 'nekrasov', '', 'c0'), [2, 0, false]) && eq(await at(b, 'oblomov', 'full', 'o1'), [2, 0, false]), 'остановились посреди куска в новой — в прежней открыто столько же');
+    await go(b, 'nekrasov', '', 'c0', 3); await go(b, 'oblomov', 'full', 'o1', 3); const w = [await at(b, 'nekrasov', '', 'c0'), await at(b, 'oblomov', 'full', 'o1')]; await sync(b); await sync(a);
+    ok(eq([await at(a, 'nekrasov', '', 'c0'), await at(a, 'oblomov', 'full', 'o1')], w) && w[0][1] === 1 && w[1][1] === 1, 'прочитали и ответили в прежней — в новой то же: ' + JSON.stringify(w));
+    let prev = w[1][0], fall = false; for (let k = 0; k < 6; k++) { await go(k % 2 ? b : a, 'oblomov', 'full', 'o1', 2); await sync(k % 2 ? b : a); await sync(k % 2 ? a : b); const x = await at(a, 'oblomov', 'full', 'o1'), y = await at(b, 'oblomov', 'full', 'o1'); if (x[0] < prev || !eq(x.slice(0, 2), y.slice(0, 2))) fall = JSON.stringify([x, y]); prev = x[0]; } ok(!fall, 'читают по очереди — открытое не убывает и совпадает ' + (fall || ''));
+    await go(a, 'oblomov', 'full', 'o1', len * 2); await sync(a); await sync(b); ok((await at(b, 'oblomov', 'full', 'o1'))[2] && (await at(a, 'oblomov', 'full', 'o1'))[2], 'дочитали главу в новой — прочитана и в прежней');
+    ok(SHAPE.chd(rec(S, 'obl')) && SHAPE.nkz(rec(S, 'nkz')), 'вид записей прежний'); const n0 = S.writes().length; for (let k = 0; k < 2; k++) for (const d of [a, b]) await sync(d); const n1 = S.writes().length; for (const d of [a, b]) await sync(d); ok(S.writes().length === n1 && n1 - n0 <= 2, 'записи друг у друга не перетягивают');
+  });
+
   for (const [BK, REC, want] of FULL) part(`16. Полная запись пересказов: ${REC}`, async (ok, D) => {
     const S = srv(), p = await D(S); await login(p); await p.evaluate((k) => { window.__app.store.set('book', k); }, BK);
     // всё руками (нажатия по кнопкам): три пересказа, каждый — с ошибками, повторением ошибок и тестом; время идёт как у живого читателя
@@ -316,7 +355,7 @@ let fails = 0;
       const click = (s) => { const e = document.querySelector('#app ' + s); if (!e) throw Error('нет кнопки ' + s); e.click(); }, has = (s) => document.querySelector('#app ' + s), X = window.__app.BOOK[bk], tick = (s) => { window.__skew += Math.round(s * (0.3 + Math.random()) * 1000); };
       const pick = (good) => { tick(20); click(`.opt:not([disabled])[data-o="${good ? 0 : 1 + Math.floor(Math.random() * 3)}"]`); };
       while (window.__app.UI.view !== 'home') click('[data-a="back"]'); click(`[data-a="book"][data-book="${bk}"]`); click(`[data-a="ver"][data-ver="${ver}"]`);
-      for (const c of X.read.CH) { tick(60000); click(`[data-a="ch"][data-ch="${c.id}"]`); for (;;) { if (has('.feed .opt:not([disabled])')) pick(Math.random() < 0.6); else if (has('[data-a="more"]')) { tick(60); click('[data-a="more"]'); } else break; } click('[data-a="back"]'); }
+      for (const c of X.read.CH) { tick(60000); click(`[data-a="ch"][data-ch="${c.id}"]`); for (;;) { if (has('.feed .opt:not([disabled])')) pick(Math.random() < 0.6); else if (has('[data-a="more"]')) { tick(25); click('[data-a="more"]'); } else break; } click('[data-a="back"]'); }
       if (has('[data-a="fix"]')) { click('[data-a="fix"]'); while (has('.opt:not([disabled])')) { pick(true); click('[data-a="cq-next"]'); } click('[data-a="back"]'); }
       click('[data-a="tab"][data-tab="test"]'); click('[data-a="test-all"]'); while (window.__app.UI.view === 'q') { pick(Math.random() < 0.6); click('[data-a="test-next"]'); }
     }, [BK, v]);

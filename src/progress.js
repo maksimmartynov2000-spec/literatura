@@ -79,10 +79,25 @@ const CLOUDS = []; // { c: облако, get, set }
 function addCloud(name, own) {
   const get = (k, d) => store.get('c:' + name + ':' + k, d), set = (k, v) => store.set('c:' + name + ':' + k, v);
   const c = cloudMake(Object.assign({ app: name, max: CL_MAX, get, set, del: (k) => store.del('c:' + name + ':' + k), count: () => 0, less: (d) => d, busy: () => Date.now() < handTill || Date.now() < moveTill, fresh: () => refresh() }, own));
-  c.changed = () => CLOUD.changed();
+  c.changed = () => { x.fail = failing(c.state[0]); CLOUD.changed(); cloudWatch(); };
   c.sig = () => { const x = get('cloud', null); return x && x.code ? cloudSig(x.code) : ''; };
-  CLOUDS.push({ c, get, set });
+  const x = { c, get, set, fail: false }; // fail — не удалось сохранить уже в этот запуск, а не когда-то раньше
+  CLOUDS.push(x);
   return c;
+}
+// Сколько уже не удаётся сохранить: ключ clw — когда не вышло впервые. Сохранилось или код отключили — ключа нет.
+const failing = (k) => ['net', 'offline', 'busy'].includes(k), CLOUD_LATE = 864e5;
+function cloudWatch() {
+  const bad = CLOUDS.some(({ get }) => { const s = get('cloud', null) || {}; return s.code && s.d && ['net', 'busy'].includes(s.e); }), was = store.get('clw', 0);
+  if (!bad) { if (was) store.del('clw'); } else if (!(was > 0 && was <= Date.now())) store.set('clw', Date.now());
+  cloudNote();
+}
+// что сказать на полке: только то, где нужен сам ученик. «Нет интернета, сохранится позже» — не сюда
+function cloudTrouble() {
+  if (!CLOUD.on()) return '';
+  const [k, tone] = CLOUD.state;
+  if (tone === 'bad') return { code: 'Личный код не принят.', off: 'Личный код отключён.', size: 'Прогресс не помещается в облако.' }[k] || 'Прогресс не сохраняется в облаке.';
+  return CLOUDS.some((x) => x.fail) && Date.now() - store.get('clw', Date.now()) > CLOUD_LATE ? 'Прогресс больше суток не сохраняется в облаке.' : '';
 }
 // палец на экране или страница ещё едет — экран не трогаем, из облака заберём чуть позже
 let handTill = 0, moveTill = 0;
@@ -124,6 +139,7 @@ const CLOUD = {
   }
 };
 Object.assign(CLOUD_TXT, {
+  ok: 'Прогресс сохраняется',
   size: 'Прогресс не помещается в облако. Он остался на устройстве.',
   new: 'В облаке прогресс из новой версии приложения. Сверните приложение и откройте снова — оно обновится.',
   pick: 'Выберите, какой тест продолжить'
@@ -153,12 +169,11 @@ function makeReader(b, P) {
     pending: (c) => (done(c) ? null : c.items.slice(0, rev(c)).find((x) => x.k === 'q' && S.ans[x.id] === undefined) || null),
     count: () => CH.filter(done).length,
     started: () => !logEmpty(S),
-    // открыть следующий кусок: до ближайшего вопроса или до конца главы
+    // открыть следующий тезис или вопрос. До версии 5 глава открывалась кусками до вопроса: такие сохранения читаются так же —
+    // это по-прежнему «сколько пунктов главы открыто»
     more(c) {
-      let n = rev(c);
-      while (n < c.items.length && c.items[n].k !== 'q') n++;
-      n = Math.min(n + 1, c.items.length);
-      if (n <= rev(c)) return;
+      const n = rev(c) + 1;
+      if (n > c.items.length) return;
       S.rev[c.id] = n; S.t[c.id] = logStamp(S, c.id); save();
     },
     answer(id, o) { if (S.ans[id] !== undefined) return; S.ans[id] = o; S.t[id] = logStamp(S, id); save(); },
