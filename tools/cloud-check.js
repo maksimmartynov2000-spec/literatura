@@ -70,7 +70,11 @@ let fails = 0;
   const quiz = (p, n, o = 0, start = true) => p.evaluate(([c, v, s]) => { const Z = window.__app.BOOK.nekrasov.quiz; if (s) Z.start(Z.Q.map((q, k) => k)); for (let j = 0; j < c; j++) { if (Z.st.ans[Z.cur] !== undefined) Z.next(); Z.order(Z.cur); Z.answer(v); } }, [n, o, start]);
   const got = (p) => p.evaluate(() => { const x = window.__app.BOOK.nekrasov, Z = x.quiz, G = {}; for (let k = 0; k < 100; k++) if (Z.chAns(k) !== undefined) G[k] = Z.chAns(k); return { rev: x.read.S().rev, ans: x.read.S().ans, g: G, st: Z.st, done: x.read.count() }; });
   const n = (x) => (x && x.st ? Object.keys(x.st.ans).length : 0);
-  const act = (p, a, more = '') => p.locator(`[data-a="${a}"]${more}`).first().click();
+  // «Продолжить» на полке есть только у начатых книг: у остальных — через страницу книги
+  const act = async (p, a, more = '') => {
+    if (a === 'cont' && !await p.locator(`[data-a="cont"]${more}`).count()) { await p.locator(`[data-a="book"]${more}`).first().click(); more = ''; }
+    await p.locator(`[data-a="${a}"]${more}`).first().click();
+  };
   const shot = (p, name) => p.screenshot({ path: path.join(WORK, name + '.png'), fullPage: true });
 
   const ONLY = (process.argv.find((a) => a.startsWith('only=')) || '').slice(5).split(',').filter(Boolean), V = process.argv.includes('-v'), parts = [];
@@ -326,6 +330,11 @@ let fails = 0;
     await act(p, 'settings-code'); ok(await p.locator('#cl-set').isVisible(), 'ссылка из строки ведёт к разделу в настройках'); await act(p, 'close'); S.fail = null; await sync(p); await nap(100); ok(await note(p) === '' && !await p.evaluate(() => window.__app.store.get('clw', 0)), 'сохранилось — строки нет');
     // отключили
     await act(p, 'settings'); await cl(p, 'out'); await cl(p, 'yes'); ok(await card(p) === 1 && !await p.locator('#cl-set').count(), 'отключили — карточка вернулась, раздела в настройках нет'); await act(p, 'close'); await p.reload(); ok(await card(p) === 1, 'и после перезапуска');
+    // полка: после входа книги с других устройств — в «Читаете»; дальше чужое новое переставляет её только при следующем открытии
+    { const S2 = srv(), a = await D(S2), b = await D(S2), on = () => b.locator('.book').evaluateAll((l) => l.map((e) => e.dataset.book)), ob = (k) => a.evaluate((n) => { const R = window.__app.BOOK[n].vers.short.read; R.more(R.CH[0]); }, k);
+      await ob('oblomov'); await login(a); await sync(a); await b.fill('.cl-in', A); await b.locator('.cl-f button').click(); await b.waitForSelector('#cl', { state: 'detached' }); await nap(200); ok(eq(await on(), ['oblomov']), 'вошли по коду — книга с другого устройства сразу в «Читаете»');
+      await ob('groza'); await sync(a); await sync(b); await nap(500); const still = await on(), has = await b.evaluate(() => window.__app.BOOK.groza.read.started()); await act(b, 'book', '[data-book="oblomov"]'); await act(b, 'back');
+      ok(has && eq(still, ['oblomov']) && eq((await on()).sort(), ['groza', 'oblomov']), 'новое с другого устройства — на своё место при следующем открытии полки'); await a.close(); await b.close(); }
     // код перестал приниматься; вошли ещё в прежней версии; прошлая неудача не мигает при запуске
     const q = await D(S); await q.evaluate((c) => window.__app.store.set('c:nkz:cloud', { code: c, was: 'x', w: 1, d: 1 }), OFF); await q.reload(); await nap(400); ok(!await card(q) && /Личный код отключён/.test(await note(q)), 'код отключён — карточки нет, строка на полке есть'); await q.close();
     const o = await D(S, { v3: 1 }); await login(o); await o.goto(org + '/lit/?app-v=1'); await o.texts(); await nap(300); ok(!await card(o) && await o.evaluate(() => window.__app.CLOUD.on()), 'вошли в версии 3 — после обновления карточки сразу нет');
