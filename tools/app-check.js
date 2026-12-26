@@ -1,6 +1,6 @@
 // Проверка самого приложения: все экраны на iPhone, iPad и компьютере в обеих темах; книга от начала до конца;
 // вопросы после глав, ошибка → глава, общий тест, место чтения, заставка, окна; тексты книг: медленная связь, нет связи, пропавший файл.
-// Запуск: node tools/app-check.js        — всё; only=view | read | test | misc | add | vers | versview | texts | step | shelf — часть (части можно запускать одновременно)
+// Запуск: node tools/app-check.js        — всё; only=view | read | test | misc | add | vers | versview | texts | step | shelf | parts — часть (части можно запускать одновременно)
 // Снимки — в .work/app/
 const { chromium } = require('playwright');
 const { spawnSync } = require('child_process');
@@ -8,7 +8,7 @@ const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const ROOT = path.resolve(__dirname, '..'), OUT = path.join(ROOT, '.work', 'app');
-const only = ((process.argv.find((a) => a.startsWith('only=')) || '').slice(5) || 'view,read,test,misc,add,vers,versview,texts,step,shelf').split(',');
+const only = ((process.argv.find((a) => a.startsWith('only=')) || '').slice(5) || 'view,read,test,misc,add,vers,versview,texts,step,shelf,parts').split(',');
 const ONEB = (process.argv.find((a) => a.startsWith('book=')) || '').slice(5); // для vers: только эта книга
 let fails = 0;
 const ok = (c, what) => { console.log((c ? '  ✓ ' : '  ✗ ') + what); if (!c) fails++; };
@@ -324,6 +324,58 @@ const server = http.createServer((q, r) => {
       }));
       ok(res.every(Boolean), `заставка «${BK}» ${w}×${h}: 6 сцен помещаются` + (res.every(Boolean) ? '' : ' ' + res));
     }));
+  }
+
+  if (only.includes('parts')) {
+    console.log('Названия глав и тест по частям:');
+    const flat = (t) => (t || '').replace(/\s+/g, ' ').trim();
+    { // список глав во всех книгах: крупно — название, мелко — место и счёт; узкий экран и крупный шрифт
+      const p = await open({ w: 320, h: 693 }), books = await p.evaluate(() => window.__app.BOOKS.map((b) => b.id));
+      for (const id of books) {
+        await p.act('book', `[data-book="${id}"]`); const bad = [];
+        for (const [w, big] of [[320, 1], [320, 2], [393, 1], [393, 2], [744, 1]]) {
+          await p.setViewportSize({ width: w, height: 852 }); await p.evaluate((n) => { document.documentElement.dataset.size = n === 2 ? 'l' : ''; window.__app.store.set('size', n); }, big); await p.reload();
+          for (const x of await look(p)) bad.push(`${w}/${big}: ${x}`);
+          // точка в начале строки спрятана за краем, а на стыке — видна
+          bad.push(...await p.evaluate(() => [...document.querySelectorAll('.dots')].flatMap((d) => { const l = d.getBoundingClientRect().left; return [...d.children].filter((e, i) => { const r = e.getBoundingClientRect(), first = Math.abs(r.left - l) < 1; return i === 0 ? !first : !first && r.left - l < 8; }).map((e) => 'точка: ' + e.textContent); })));
+          if (w === 320 && big === 1) await p.screenshot({ path: path.join(OUT, `p-glavy-${id}.png`), fullPage: true });
+        }
+        const rows = await p.evaluate(() => [...document.querySelectorAll('.row[data-ch]')].map((e) => [e.querySelector('b').textContent, e.querySelector('small').textContent])), want = await p.evaluate((k) => { const x = window.__app.BOOK[k]; return x.read.CH.map((c) => [c.title, c.kick || '', x.b.parts[c.part].title + '|' + x.b.parts[c.part].sub]); }, id);
+        rows.forEach(([b, m], i) => { const [t, k, up] = want[i].map(flat); if (!b || !(t === flat(b) || t.endsWith('. ' + flat(b)))) bad.push('название: ' + b); if (!/тезис/.test(m)) bad.push('счёт: ' + m); const last = k.split(', ').pop(); if (k && !flat(m).includes(last) && !up.includes(last)) bad.push('потеряно место: ' + k); });
+        const same = rows.map((x, i) => x.join('|') + want[i][2]).filter((x, i, l) => l.indexOf(x) !== i); ok(rows.length === want.length && !bad.length && !same.length, `${id}: ${rows.length} глав, название и место на месте` + (bad.length ? ' — ' + [...new Set(bad)].slice(0, 4).join('; ') : ''));
+        await p.act('back');
+      }
+      await p.evaluate(() => window.__app.store.set('size', 1)); await p.done();
+    }
+    const p = await open(), B = '[data-book="voyna-i-mir"]', row = async (id) => flat(await p.locator(`.row[data-pt="${id}"]`).textContent()), Q = (id, ver = 'mid') => p.evaluate(([i, v]) => JSON.stringify(window.__app.BOOK['voyna-i-mir'].vers[v].parts.find((x) => x.id === i).quiz.st), [id, ver]), all = () => p.evaluate(() => JSON.stringify(window.__app.BOOK['voyna-i-mir'].vers.mid.quiz.st));
+    // пройти тест по части; wrong — на каких вопросах ошибиться
+    const run = async (wrong = [], stop = 99) => { for (let k = 0; (await p.ui()).view === 'q' && k < stop; k++) { await p.pick(wrong.includes(k) ? 1 : 0); if (k + 1 < stop) await p.act('test-next'); } };
+    await p.act('book', B); await p.act('ver', '[data-ver="mid"]'); await p.act('tab', '[data-tab="test"]'); ok(await p.locator('.row[data-pt]').count() === 10 && await row('w1') === 'Петербург, Москва, Лысые Горы9 вопросов', 'десять частей, у каждой — сколько вопросов');
+    await p.act('test-all'); await p.pick(1); await p.act('test-next'); await p.pick(0); await p.act('back'); const G0 = await all();
+    await p.act('part', '[data-pt="w14"]'); ok(/После Аустерлица/.test(await p.text('.bar')) && /вопрос 1 из 14/.test(await p.text('.bar')), 'начали часть 3: в шапке её название и свой счёт'); await run([1], 4); await p.act('back');
+    ok(await row('w14') === 'После Аустерлицаотвечено 4 из 14продолжить' && !/%/.test(await p.text('.wrap')), 'начатая — «отвечено 4 из 14» и «продолжить», без процентов'); const T3 = await Q('w14');
+    await p.act('part', '[data-pt="w1"]'); await run([2, 5]); ok((await p.ui()).view === 'end' && await p.text('.score') === '7 из 9' && await p.locator('.err').count() === 2, 'часть 1 пройдена: свой итог и свои ошибки');
+    await p.act('tab', '[data-tab="test"]'); ok(await row('w1') === 'Петербург, Москва, Лысые Горыверно 7 из 9✓' && await Q('w14') === T3 && await all() === G0, 'часть 3 и общий тест не тронуты'); for (const x of await look(p)) ok(false, x); await p.screenshot({ path: path.join(OUT, 'p-test.png'), fullPage: true });
+    await p.act('part', '[data-pt="w1"]'); await p.act('test-err'); ok(/вопрос 1 из 2/.test(await p.text('.bar')), '«Повторить ошибки» — только ошибки части'); await run([1]); ok(await p.text('.score') === '1 из 2' && /За всю часть: верно 7 из 9, исправлено 1 из 2/.test(await p.text('.res')), 'итог повтора и счёт всей части'); await p.screenshot({ path: path.join(OUT, 'p-povtor.png'), fullPage: true });
+    await p.act('back'); ok(await row('w1') === 'Петербург, Москва, Лысые Горыверно 7 из 9 исправлено 1 из 2✓', 'в списке — прежний счёт и «исправлено 1 из 2»'); await p.act('part', '[data-pt="w1"]'); await p.act('test-err'); await run(); await p.act('back'); ok(await row('w1') === 'Петербург, Москва, Лысые Горыверно 7 из 9 ошибки исправлены✓', 'исправили остальное — «ошибки исправлены»');
+    await p.act('part', '[data-pt="w1"]'); await p.act('test-all'); await p.act('test-all-yes'); await run([], 3); await p.act('back'); ok(await row('w1') === 'Петербург, Москва, Лысые Горыотвечено 3 из 9 прежде верно 7 из 9продолжить', 'начали заново — прежний счёт виден'); await p.act('part', '[data-pt="w1"]'); await p.act('test-next'); await run([0]); await p.act('back'); ok(await row('w1') === 'Петербург, Москва, Лысые Горыверно 8 из 9✓', 'дошли до конца — счёт новый');
+    // часть, где ошиблись везде: повтор не путается с полным прохождением
+    await p.act('part', '[data-pt="w61"]'); await run([0, 1, 2, 3, 4, 5]); await p.act('test-err'); await run([0]); await p.act('back'); ok(await row('w61') === 'Эпилогверно 0 из 6 исправлено 5 из 6✓', 'ошиблись везде — повтор всё равно повтор');
+    ok(await Q('w14') === T3 && await all() === G0 && await p.evaluate(() => window.__app.BOOK['voyna-i-mir'].vers.full.parts.every((x) => !x.quiz.st)), 'часть 3, общий тест и другой пересказ не тронуты');
+    await p.act('part', '[data-pt="w14"]'); ok(/вопрос 4 из 14/.test(await p.text('.bar')), 'вернулись в часть 3 — тот же вопрос'); await p.act('test-next'); await p.reload(); ok((await p.ui()).pt === 'w14' && /вопрос 5 из 14/.test(await p.text('.bar')), 'закрыли и открыли — тот же вопрос той же части');
+    const s = await p.evaluate(() => window.appScreen.save()); await p.evaluate(() => { Object.assign(window.__app.UI, { view: 'home', pt: null }); }); await p.evaluate((x) => window.appScreen.restore(x), s); ok(/После Аустерлица/.test(await p.text('.bar')), 'обновление возвращает экран теста части');
+    await p.pick(2); await p.act('peek'); await p.act('back'); ok(/После Аустерлица/.test(await p.text('.bar')) && (await p.ui()).view === 'q', 'из ошибки — к тезисам и обратно в тест части'); ok(await p.evaluate(() => { const U = window.__app.UI, R = window.appScreen.restore; U.view = 'home'; R({ view: 'q', book: 'voyna-i-mir', ver: 'mid', pt: 'нет' }); const no = U.view === 'home'; R({ view: 'q', book: 'voyna-i-mir', ver: 'mid', tab: 'test' }); return no && U.view === 'q' && U.pt === null; }) && /вопрос 2 из 125/.test(await p.text('.bar')), 'неизвестная часть — пропускаем; сохранение версии 9 открывает общий тест');
+    await p.act('back'); await p.act('tab', '[data-tab="read"]'); await p.act('back'); ok(/Средне: тест 2 из 125 · тесты по частям: 2 из 10/.test(await p.text(B)), 'на полке — книга начата, видны и тесты по частям'); await p.done();
+    // конец части
+    const q = await open(); const readTo = (n) => q.evaluate((k) => { const X = window.__app.BOOK['voyna-i-mir']; X.ver = 'short'; const R = X.read; for (const c of R.CH.slice(0, k)) while (!R.done(c)) { const y = R.pending(c); if (y) R.answer(y.id, 0); else R.more(c); } }, n);
+    await readTo(5); await q.act('book', B); await q.act('ch', '[data-ch="w4"]'); ok(!await q.locator('[data-a="part"]').count() && /Следующая глава.?Лысые Горы/.test(await q.text('#chend .btn[data-a="ch"]')), 'в середине части теста нет, на кнопке — название главы'); await q.act('ch', '[data-ch="w5"]');
+    ok(/Часть прочитана.*5 вопросов/.test(await q.text('#chend')) && /Следующая глава · Война 1805 года.?Первый бой/.test(await q.text('#chend .btn[data-a="ch"]')), 'конец части: тест по части и «Следующая глава»'); for (const x of await look(q)) ok(false, x); await q.screenshot({ path: path.join(OUT, 'p-konec.png'), fullPage: true });
+    await q.act('part'); for (let k = 0; k < 5; k++) { await q.pick(0); await q.act('test-next'); } ok(await q.text('.score') === '5 из 5' && await q.locator('[data-a="ch"][data-ch="w6"]').count() === 1, 'после теста — итог и следующая глава'); await q.act('ch', '[data-ch="w6"]'); ok((await q.ui()).ch === 'w6', 'читаем дальше'); await q.act('back'); await q.act('ch', '[data-ch="w5"]'); ok(/Тест по части: верно 5 из 5/.test(await q.text('#chend')), 'вернулись — виден итог'); await q.done();
+    // где частей нет и где их меньше порога — один тест, как раньше
+    const o = await open(), cnt = await o.evaluate(() => window.__app.BOOKS.flatMap((b) => window.__app.BOOK[b.id].all.map((x) => [b.id + ' ' + (x.b.vid || ''), x.parts.length, x.parts.reduce((n, y) => n + y.list.length, 0), x.quiz.N]))), has = cnt.filter((x) => x[1]);
+    ok(eq(has.map((x) => [x[0], x[1]]), [['chto-delat mid', 3], ['chto-delat full', 3], ['oblomov short', 4], ['oblomov mid', 4], ['oblomov full', 4], ['prestuplenie-i-nakazanie short', 6], ['prestuplenie-i-nakazanie mid', 6], ['prestuplenie-i-nakazanie full', 6], ['voyna-i-mir short', 10], ['voyna-i-mir mid', 10], ['voyna-i-mir full', 10]]) && has.every((x) => x[2] === x[3]), 'части — у четырёх книг, каждый вопрос ровно в одной части');
+    await o.act('book', '[data-book="chto-delat"]'); await o.act('ver', '[data-ver="short"]'); await o.act('tab', '[data-tab="test"]'); ok(!await o.locator('.row[data-pt]').count() && /Тест · Кратко/.test(await o.text('.wrap')), 'коротким пересказам — один тест'); await o.done();
+    for (const [w, scheme] of [[320, 'dark'], [320, 'light'], [393, 'dark'], [744, 'light'], [1194, 'dark']]) for (const b of ['prestuplenie-i-nakazanie', 'chto-delat', 'oblomov']) { const x = await open({ w, h: 800, scheme }); await x.act('book', `[data-book="${b}"]`); await x.act('ver', '[data-ver="full"]'); await x.act('tab', '[data-tab="test"]'); await x.act('part'); await x.pick(1); await x.act('test-next'); const bad = await look(x); await x.act('back'); bad.push(...await look(x)); await x.screenshot({ path: path.join(OUT, `p-${b}-${w}-${scheme}.png`), fullPage: true }); await x.done(); if (bad.length) ok(false, `${b} ${w} ${scheme}: ${bad.slice(0, 3).join('; ')}`); }
   }
 
   if (only.includes('texts')) {
