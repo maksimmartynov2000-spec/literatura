@@ -12,14 +12,28 @@ const ICON = {
 };
 // cq: { ch, list, i, ord, ans } — проход по вопросам главы; peek: { ch, th, from: экран, куда вернуться }
 // hold — глава, в которой только что открыли последний тезис: её конец («К уроку», вопросы) покажет ещё одно «Дальше»
-const UI = { hold: null, view: 'home', book: null, tab: 'read', ch: null, cq: null, peek: null, sheet: null };
+// pt — какой тест на экранах q и end: метка части или null — общий
+const UI = { hold: null, view: 'home', book: null, tab: 'read', ch: null, cq: null, peek: null, pt: null, sheet: null };
 const VIEWS = { home: viewHome, book: viewBook, read: viewRead, peek: viewPeek, cq: viewCq, q: viewQ, end: viewEnd, wait: viewWait };
 const WITH_TEXT = ['read', 'peek', 'cq', 'q', 'end']; // экраны, которым нужен текст книги
 const cur = () => BOOK[UI.book];
 const chOf = (x, id) => x.read.CH[x.read.idx[id]];
-// у книги в пересказах глава может называться «Глава первая» и иметь заголовок; short — для узких мест
-const nameOf = (c) => (c.kick ? c.kick + '. ' : '') + c.title;
-const shortOf = (c) => (c.kick && /\s/.test(c.kick) ? c.kick : nameOf(c));
+const partOf = (x, id) => x.parts.find((p) => p.id === id) || null;
+const quizOf = (x, id) => { const p = id && partOf(x, id); return id ? p && p.quiz : x.quiz; };
+const quizNow = () => quizOf(cur(), UI.pt);
+// название главы и где она в книге: «Глава I. Поп» → «Поп» и «Глава I»; в пересказах это записано отдельно (kick)
+const nameOf = (c) => { const m = !c.kick && c.title.match(/^(Глава\s[^\s.]+)\.\s(.+)$/); return m ? [m[2], m[1]] : [c.title, c.kick || '']; };
+const titleOf = (c) => nameOf(c)[0];
+// то, что уже стоит в заголовке части над списком, не повторяем: «Том 1, часть 1, главы I–IV» → «главы I–IV»
+function placeOf(c) {
+  const p = cur().b.parts[c.part], flat = (t) => t.replace(/\s/g, ' '), up = [p.title, ...p.sub.split(/,\s/)].map(flat), l = nameOf(c)[1].split(/,\s/);
+  while (l.length && up.includes(flat(l[0]))) l.shift();
+  return l.join(', ');
+}
+// для кнопок и шапки: если так называется не одна глава, — вместе с частью
+const shortOf = (c) => (cur().read.CH.some((x) => x !== c && titleOf(x) === titleOf(c)) ? cur().b.parts[c.part].title + '. ' : '') + titleOf(c);
+const words = (n, l) => `${n}&nbsp;${plural(n, ...l)}`, QS = ['вопрос', 'вопроса', 'вопросов'];
+const dots = (l) => `<small class="dots">${l.filter(Boolean).map((t) => `<span>${t}</span>`).join(' ')}</small>`; // через точку; в начале и в конце строки точки не бывает
 const btn = (a, text, cls, data) => `<button type="button" class="btn ${cls || 'wide'}" data-a="${a}"${data || ''}>${text}</button>`;
 const of = (n, m) => `${n}&nbsp;из&nbsp;${m}`;
 
@@ -32,11 +46,12 @@ function fits(s) {
   if (s.view === 'read') return has(s.ch);
   if (s.view === 'peek') return isObj(s.peek) && has(s.peek.ch) && isObj(s.peek.from) && s.peek.from.view !== 'peek' && fits(s.peek.from);
   if (s.view === 'cq') return isObj(s.cq) && (s.cq.fix ? !!x.b.vid : has(s.cq.ch)) && Array.isArray(s.cq.list) && s.cq.list.length > 0 && s.cq.list.every((k) => isInt(k, 0, x.quiz.N - 1)) && isInt(s.cq.i, 0, s.cq.list.length) && isObj(s.cq.ord) && isObj(s.cq.ans);
-  if (s.view === 'q') return !!x.quiz.st && !x.quiz.st.done;
-  if (s.view === 'end') return x.quiz.fin();
+  const Z = quizOf(x, s.pt);
+  if (s.view === 'q') return !!Z && !!Z.st && !Z.st.done;
+  if (s.view === 'end') return !!Z && Z.fin();
   return true;
 }
-const snap = () => (UI.view === 'wait' ? WAIT.snap : { view: UI.view, book: UI.book, tab: UI.tab, ch: UI.ch, cq: UI.cq, peek: UI.peek, ver: BOOK[UI.book] ? BOOK[UI.book].ver : undefined });
+const snap = () => (UI.view === 'wait' ? WAIT.snap : { view: UI.view, book: UI.book, tab: UI.tab, ch: UI.ch, cq: UI.cq, peek: UI.peek, pt: UI.pt, ver: BOOK[UI.book] ? BOOK[UI.book].ver : undefined });
 
 function draw() {
   VIEWS[UI.view]();
@@ -117,7 +132,7 @@ function refresh() {
   const a = document.activeElement;
   if ((a && a.matches('input')) || $('.cl-f button[disabled]')) return; // вводят код или входят — экран перерисуется после входа
   if (UI.view === 'cq') return;
-  if (UI.view === 'q' && cur().quiz.st && cur().quiz.st.done) { go('end'); return; }
+  if (UI.view === 'q' && quizNow().st && quizNow().st.done) { go('end'); return; }
   redraw();
   if (UI.view === 'read' && farther > (posNow() || 0)) offerShow(farther);
   farther = 0;
@@ -136,12 +151,13 @@ const shareOf = (R) => R.CH.reduce((s, c) => s + R.share(c), 0) / R.CH.length;
 // Начатая — открыт хоть один тезис или есть ответ в тесте, в любом пересказе. Прочитанная — все начатые пересказы до конца, и тест не брошен.
 // SHELF — кто где стоит; пока полка на экране, не меняется, даже если из облака пришло новое. HOME — место на полке, откуда ушли.
 let SHELF = null, HOME = null;
-const begun = (id) => BOOK[id].all.some((x) => x.read.started() || x.quiz.going() || x.quiz.fin());
-const readUp = (id) => { const l = BOOK[id].all, on = l.filter((x) => x.read.started()); return on.length > 0 && on.every((x) => x.read.count() === x.read.CH.length) && !l.some((x) => x.quiz.going()); };
+const used = (x) => x.read.started() || testsOf(x).some((z) => z.going() || z.fin() || z.score());
+const begun = (id) => BOOK[id].all.some(used);
+const readUp = (id) => { const l = BOOK[id].all, on = l.filter((x) => x.read.started()); return on.length > 0 && on.every((x) => x.read.count() === x.read.CH.length) && !l.some((x) => testsOf(x).some((z) => z.going())); };
 // когда книгу трогали последний раз, секунды: время тезисов и ответов, места чтения, ответов теста
 const touched = (id) => BOOK[id].all.reduce((m, x) => {
-  const p = store.get(x.key + 'pos', null), q = x.quiz.st;
-  return Math.max(m, ...Object.values(x.read.S().t).map(isTime), isObj(p) ? isTime(p.t) : 0, q ? isTime(q.id / 1000) + Math.max(0, ...Object.values(q.at || {}).map(isTime)) : 0);
+  const p = store.get(x.key + 'pos', null);
+  return Math.max(m, ...Object.values(x.read.S().t).map(isTime), isObj(p) ? isTime(p.t) : 0, ...testsOf(x).map(({ st: q }) => (q ? isTime(q.id / 1000) + Math.max(0, ...Object.values(q.at || {}).map(isTime)) : 0)));
 }, 0);
 function shelfNow() {
   const last = store.get('book', null), t = {}, on = BOOKS.map((b) => b.id).filter(begun);
@@ -154,12 +170,14 @@ const rowsHtml = (ids, done) => (ids.length ? `<div class="card list">${ids.map(
   return `<button type="button" class="row bk" data-a="book" data-book="${id}"><span><small>${esc(b.author)}</small><b>${esc(b.title)}</b>${done ? '<small class="ok">прочитано</small>' : ''}</span>${ICON.go}</button>`;
 }).join('')}</div>` : '');
 function versCard(b) { // книга в нескольких пересказах
-  const X = BOOK[b.id], on = X.all.filter((x) => x.read.started() || x.quiz.going() || x.quiz.fin()), num = X.all.map((x) => thesesIn(x.read));
+  const X = BOOK[b.id], on = X.all.filter(used), num = X.all.map((x) => thesesIn(x.read));
   const line = (x) => {
     const n = x.read.count(), all = x.read.CH.length, Z = x.quiz, t = [];
     if (x.read.started()) t.push(n === all ? 'прочитано целиком' : `${plural(n, 'прочитана', 'прочитано', 'прочитано')} ${n}&nbsp;${plural(n, 'глава', 'главы', 'глав')} из&nbsp;${all}`);
     if (Z.going()) t.push(`тест&nbsp;${of(Z.count(Z.st), Z.st.list.length)}`);
     else if (Z.fin()) t.push(`тест: верно ${of(Z.st.list.length - Z.wrong().length, Z.st.list.length)}`);
+    const pd = x.parts.filter((p) => p.quiz.score()).length;
+    if (pd) t.push(`тесты по&nbsp;частям: ${of(pd, x.parts.length)}`); else if (x.parts.some((p) => p.quiz.going())) t.push('начат тест по&nbsp;части');
     return `${esc(x.b.name)}: ${t.join(' · ')}`;
   };
   return `<article class="card book" data-book="${b.id}"><div class="spine"></div><div class="book-in">
@@ -282,9 +300,9 @@ function chaptersHtml(x) {
     return `${p.title ? `<h3 class="part">${esc(p.title)}</h3>` : ''}${p.sub ? `<p class="part-s">${esc(p.sub)}</p>` : ''}<section class="card list${p.title ? '' : ' solo'}">${list.map((c) => {
       const t = c.items.filter((y) => y.k === 't'), from = t[0].n, to = t[t.length - 1].n, qs = Z.ofCh[c.id], a = qs.filter((k) => Z.chAns(k) !== undefined);
       const inn = b.vid ? c.items.filter((y) => y.k === 'q').length : 0;
-      const q = !qs.length ? (inn ? ` · ${inn}&nbsp;${plural(inn, 'вопрос', 'вопроса', 'вопросов')}` : '') : a.length ? ` · верно ${of(a.filter((k) => Z.chAns(k) === 0).length, qs.length)}` : ` · ${qs.length}&nbsp;${plural(qs.length, 'вопрос', 'вопроса', 'вопросов')}`;
+      const q = !qs.length ? (inn ? words(inn, QS) : '') : a.length ? `верно&nbsp;${of(a.filter((k) => Z.chAns(k) === 0).length, qs.length)}` : words(qs.length, QS);
       const d = R.done(c), pr = Math.round(R.share(c) * 100);
-      return `<button type="button" class="row" data-a="ch" data-ch="${c.id}"><span><b>${esc(nameOf(c))}</b><small>${from === to ? `тезис ${from}` : `тезисы ${from}–${to}`}${q}</small></span><em class="${d ? 'ok' : ''}">${d ? '<span aria-label="прочитана">✓</span>' : pr ? pr + '%' : ''}</em></button>`;
+      return `<button type="button" class="row" data-a="ch" data-ch="${c.id}"><span><b>${esc(titleOf(c))}</b>${dots([esc(placeOf(c)), from === to ? `тезис&nbsp;${from}` : `тезисы&nbsp;${from}–${to}`, q])}</span><em class="${d ? 'ok' : ''}">${d ? '<span aria-label="прочитана">✓</span>' : pr ? pr + '%' : ''}</em></button>`;
     }).join('')}</section>`;
   }).join('');
   return `${btn('cont', !R.started() ? 'Начать читать' : all ? 'Перечитать с начала' : `<span>Продолжить<span class="next-k">${esc(shortOf(c0))}</span></span>`)}
@@ -292,16 +310,29 @@ function chaptersHtml(x) {
     ${b.about.length ? `<section class="card about"><h2>О книге</h2>${b.about.map((t) => `<p>${rich(t)}</p>`).join('')}</section>` : ''}
     ${R.started() ? `<p class="foot">${btn('reset', b.vid ? `Начать «${esc(b.name)}» заново` : 'Начать чтение заново', 'ghost')}</p>` : ''}`;
 }
-function testHtml({ b, quiz: Z }) {
-  const going = Z.going(), fin = Z.fin(), st = Z.st;
-  return `<section class="card"><h2 class="h">${b.vid ? `Тест · ${esc(b.name)}` : 'Общий тест'}</h2>
+// тест по части: что с ним сейчас. go — начат и не закончен
+function partState(p) {
+  const Z = p.quiz, st = Z.st, s = Z.score(), n = p.list.length, go = !!st && !st.done && (Z.count(st) > 0 || !!st.full), l = [];
+  if (go && !(st.full && st.full[2])) l.push(Z.count(st) ? `отвечено&nbsp;${of(Z.count(st), st.list.length)}` : 'начат заново', s ? `прежде верно&nbsp;${of(s.good, s.all)}` : '');
+  else if (s) l.push(`верно&nbsp;${of(s.good, s.all)}`, !s.bad || !(s.fixed || (st.full && st.done)) ? '' : s.fixed === s.bad ? 'ошибки исправлены' : `исправлено&nbsp;${of(s.fixed, s.bad)}`);
+  else l.push(words(n, QS));
+  return { go, done: !!s && !go, line: l };
+}
+const partsHtml = (x) => (x.parts.length ? `<h2 class="part">Тест по&nbsp;частям</h2><p class="part-s">Можно начать с&nbsp;любой. Место в&nbsp;каждой сохраняется.</p>
+    <section class="card list">${x.parts.map((p) => {
+      const s = partState(p);
+      return `<button type="button" class="row" data-a="part" data-pt="${p.id}"><span><b>${esc(p.title)}</b>${dots(s.line)}</span><em class="${s.done ? 'ok' : ''}">${s.done ? '<span aria-label="пройден">✓</span>' : s.go ? 'продолжить' : ''}</em></button>`;
+    }).join('')}</section><h2 class="part">Вся книга</h2>` : '');
+function testHtml(x) {
+  const { b, quiz: Z } = x, going = Z.going(), fin = Z.fin(), st = Z.st;
+  return `${partsHtml(x)}<section class="card"><h2 class="h">${x.parts.length ? 'Весь тест' : b.vid ? `Тест · ${esc(b.name)}` : 'Общий тест'}</h2>
     <p>${Z.N}&nbsp;${plural(Z.N, 'вопрос', 'вопроса', 'вопросов')} по&nbsp;всей книге, по&nbsp;порядку глав${b.vid ? '&nbsp;— те, что встречаются в&nbsp;этом пересказе' : ''}.</p>
     <p class="muted">Нажмите на&nbsp;ответ&nbsp;— сразу увидите, верно&nbsp;ли, и&nbsp;короткое пояснение. В&nbsp;конце&nbsp;— итог и&nbsp;ваши ошибки. ${b.vid ? 'Ответы по&nbsp;ходу чтения' : 'Вопросы после глав'} сюда не&nbsp;засчитываются.</p>
     ${going ? `<div class="prog"><i style="width:${(Z.count(st) / st.list.length) * 100}%"></i></div><p class="ver-s">Отвечено ${of(Z.count(st), st.list.length)}</p>` : ''}
     <div class="stack">
-      ${going ? btn('test-go', `Продолжить · вопрос ${st.i + 1} из ${st.list.length}`) : ''}
-      ${fin ? btn('test-res', `Итог: верно ${st.list.length - Z.wrong().length} из ${st.list.length}`) : ''}
-      ${btn('test-all', going || fin ? 'Начать заново' : 'Начать', going || fin ? 'wide sec' : 'wide')}
+      ${going ? btn('test-go', `Продолжить · вопрос ${st.i + 1} из ${st.list.length}`, 'wide', ' data-pt=""') : ''}
+      ${fin ? btn('test-res', `Итог: верно ${st.list.length - Z.wrong().length} из ${st.list.length}`, 'wide', ' data-pt=""') : ''}
+      ${btn('test-all', going || fin ? 'Начать заново' : 'Начать', going || fin ? 'wide sec' : 'wide', ' data-pt=""')}
     </div></section>`;
 }
 
@@ -374,7 +405,7 @@ function stepOn() {
 function nextChHtml(c, main) {
   const { b, read: R } = cur(), nx = R.CH[R.idx[c.id] + 1];
   if (!nx) return `<p class="fin">Конец книги</p>${cur().quiz.N ? btn('tab', b.vid ? 'К тесту' : 'К общему тесту', main ? 'wide' : 'wide sec', ' data-tab="test"') : btn('book', 'К списку глав', main ? 'wide' : 'wide sec')}`;
-  return btn('ch', `<span><span class="next-k">Следующая глава</span>${nx.part !== c.part && b.parts[nx.part].title !== nx.title ? esc(b.parts[nx.part].title) + '. ' : ''}${esc(nameOf(nx))}</span>`, main ? 'wide' : 'wide sec', ` data-ch="${nx.id}"`);
+  return btn('ch', `<span><span class="next-k">Следующая глава${nx.part !== c.part && b.parts[nx.part].title !== nx.title ? ' · ' + esc(b.parts[nx.part].title) : ''}</span>${esc(titleOf(nx))}</span>`, main ? 'wide' : 'wide sec', ` data-ch="${nx.id}"`);
 }
 function chEndHtml(c) {
   const Z = cur().quiz, qs = Z.ofCh[c.id], left = qs.filter((k) => Z.chAns(k) === undefined), bad = qs.filter((k) => Z.chAns(k)), n = qs.length;
@@ -384,7 +415,16 @@ function chEndHtml(c) {
   else if (n) card = `<p class="muted">Верно ${of(n - bad.length, n)}.</p><div class="stack">${bad.length ? btn('cq', `Повторить ошибки (${bad.length})`, 'wide', ' data-list="bad"') : ''}${btn('cq', 'Ответить ещё раз', 'wide sec', ' data-list="all"')}</div>`;
   const talk = (cur().b.discuss || {})[c.id] || [];
   const disc = talk.length ? `<section class="disc"><div class="q-k">К уроку</div><p>Подумайте, что вы скажете. Правильного ответа здесь нет&nbsp;— важны ваши доводы из&nbsp;текста.</p><ol>${talk.map((t) => `<li>${rich(t)}</li>`).join('')}</ol></section>` : '';
-  return `<div class="chend" id="chend">${disc}${card ? `<section class="card"><div class="q-k">Вопросы по главе</div><h2 class="h">Глава прочитана</h2>${card}</section>` : ''}${nextChHtml(c, !left.length)}</div>`;
+  return `<div class="chend" id="chend">${disc}${card ? `<section class="card"><div class="q-k">Вопросы по главе</div><h2 class="h">Глава прочитана</h2>${card}</section>` : ''}${partEndHtml(c)}${nextChHtml(c, !left.length)}</div>`;
+}
+// последняя глава части — здесь же и тест по части. Необязательный: главная кнопка — «Следующая глава»
+function partEndHtml(c) {
+  const x = cur(), p = x.parts.find((q) => q.ch[q.ch.length - 1] === c.id);
+  if (!p) return '';
+  const s = partState(p), all = p.ch.every((id) => x.read.done(chOf(x, id)));
+  return `<section class="card"><div class="q-k">${all ? 'Часть прочитана' : 'Конец части'}</div><h2 class="h">${esc(p.title)}</h2>
+    <p class="muted">${s.go || s.done ? `Тест по&nbsp;части: ${s.line.filter(Boolean).join(', ')}.` : `${words(p.list.length, QS)}&nbsp;— только по&nbsp;этой части. Можно и&nbsp;позже: они есть на&nbsp;вкладке «Тест».`}</p>
+    ${btn('part', s.go ? 'Продолжить тест по части' : s.done ? 'Итог теста по части' : 'Тест по части', 'wide sec', ` data-pt="${p.id}"`)}</section>`;
 }
 
 // ---------- перечитать главу из ошибки ----------
@@ -419,26 +459,33 @@ function viewCqEnd(c) {
     ${c ? nextChHtml(c, !bad.length) : btn('back', 'К списку глав', bad.length ? 'wide sec' : 'wide')}</div>`;
 }
 
-// ---------- общий тест ----------
-const testName = () => (cur().b.vid ? `Тест · ${cur().b.name}` : 'Тест');
+// ---------- тест: общий или по части (UI.pt) ----------
+const testName = () => (UI.pt ? partOf(cur(), UI.pt).title : cur().b.vid ? `Тест · ${cur().b.name}` : 'Тест');
 function viewQ() {
-  const { quiz: Z } = cur(), st = Z.st, k = Z.cur, q = Z.Q[k], a = st.ans[k], n = st.list.length;
+  const Z = quizNow(), st = Z.st, k = Z.cur, q = Z.Q[k], a = st.ans[k], n = st.list.length;
   const last = st.list.every((x) => st.ans[x] !== undefined);
-  app.innerHTML = `${bar(testName(), `вопрос ${st.i + 1} из ${n}`, Z.count(st) / n)}<div class="wrap"><section class="q one">
+  app.innerHTML = `${bar(testName(), `${UI.pt ? 'тест · ' : ''}вопрос ${st.i + 1} из ${n}`, Z.count(st) / n)}<div class="wrap"><section class="q one">
     <div class="q-k">${esc(shortOf(chOf(cur(), q.ch)))}</div><p class="q-t">${esc(q.text)}</p>${optsHtml(q.opts, Z.order(k), 0, a)}
     ${a !== undefined ? whyHtml(a === 0, q.why) + (a ? peekBtn(k) : '') : ''}</section>
     ${a !== undefined ? btn('test-next', last ? 'Итог' : 'Дальше') : ''}</div>`;
 }
 function viewEnd() {
-  const { quiz: Z } = cur(), w = Z.wrong(), n = Z.st.list.length, by = {};
+  const x = cur(), Z = quizNow(), p = UI.pt && partOf(x, UI.pt), s = p && Z.st.full && Z.score(), w = Z.wrong(), n = Z.st.list.length, by = {};
   for (const k of w) by[Z.Q[k].ch] = (by[Z.Q[k].ch] || 0) + 1;
-  const top = Object.keys(by).filter((id) => by[id] > 1).sort((p, q) => by[q] - by[p]).slice(0, 2).map((id) => '«' + esc(shortOf(chOf(cur(), id)).replace(/^Глава\s[^.]+\.\s*/, '')) + '»');
-  app.innerHTML = `${bar(testName(), 'итог', 1)}<div class="wrap"><section class="card res">
+  const top = Object.keys(by).filter((id) => by[id] > 1).sort((p, q) => by[q] - by[p]).slice(0, 2).map((id) => '«' + esc(shortOf(chOf(cur(), id))) + '»');
+  app.innerHTML = `${bar(testName(), p ? 'тест · итог' : 'итог', 1)}<div class="wrap"><section class="card res">
     <div class="score">${of(n - w.length, n)}</div>
     <p class="sub2">${!w.length ? 'Без ошибок!' : top.length ? `Больше всего ошибок&nbsp;— ${top.join(' и&nbsp;')}.` : 'Ошибки&nbsp;— ниже.'}</p>
+    ${s ? `<p class="muted">Повтор ошибок. За&nbsp;всю часть: ${partState(p).line.filter(Boolean).join(', ')}.</p>` : ''}
     <div class="stack">${w.length ? btn('test-err', `Повторить ошибки (${w.length})`) : ''}
-      ${btn('test-all', `Пройти все ${Z.N} заново`, w.length ? 'wide sec' : 'wide')}</div>
-    ${errsHtml(w)}</section></div>`;
+      ${btn('test-all', `Пройти все ${Z.all().length} заново`, w.length || p ? 'wide sec' : 'wide')}</div>
+    ${errsHtml(w)}</section>${p ? partNextHtml(x, p, !w.length) : ''}</div>`;
+}
+
+// куда после теста по части: дальше по книге, если часть дочитана, и к списку тестов
+function partNextHtml(x, p, main) {
+  const c = chOf(x, p.ch[p.ch.length - 1]), nx = x.read.done(c) && x.read.CH[x.read.idx[c.id] + 1];
+  return `<div class="stack">${nx ? nextChHtml(c, main) : ''}${btn('tab', 'Все тесты', nx || !main ? 'wide sec' : 'wide', ' data-tab="test"')}</div>`;
 }
 
 // ===================== Окна =====================
@@ -458,7 +505,7 @@ function sheetHtml(kind) {
     <div class="stack">${btn('reset-yes', 'Начать заново', 'wide danger')}${btn('close', 'Отмена', 'wide sec')}</div>`;
   if (kind === 'reset') return `${grip}<h2>Начать чтение заново?</h2><p>Прочитанное и&nbsp;ответы на&nbsp;вопросы после глав сотрутся${everywhere}. Общий тест останется как есть.</p>
     <div class="stack">${btn('reset-yes', 'Начать заново', 'wide danger')}${btn('close', 'Отмена', 'wide sec')}</div>`;
-  const Z = cur().quiz; // test-all, test-err
+  const Z = quizNow(); // test-all, test-err
   return `${grip}<h2>${kind === 'test-err' ? 'Повторить ошибки?' : 'Начать тест заново?'}</h2>
     <p>${kind === 'test-err' ? 'Начнётся новый тест только из&nbsp;ошибок. ' : ''}Нынешние ответы (${of(Z.count(Z.st), Z.st.list.length)}) сотрутся${everywhere}.</p>
     <div class="stack">${btn(kind + '-yes', kind === 'test-err' ? 'Повторить ошибки' : 'Начать заново', kind === 'test-err' ? 'wide' : 'wide danger')}${btn('close', 'Отмена', 'wide sec')}</div>`;
@@ -587,7 +634,7 @@ function answer(o, box, byKey) {
     if (UI.cq.ans[k] !== undefined) return;
     UI.cq.ans[k] = o;
     if (!UI.cq.fix) Z.chAnswer(k, o); else if (o === 0) R.fixed(Z.Q[k].id);
-  } else if (UI.view === 'q') Z.answer(o);
+  } else if (UI.view === 'q') quizNow().answer(o);
   const y = window.scrollY;
   AT = null;
   draw();
@@ -621,6 +668,7 @@ function back() {
   else go('home');
 }
 
+const pickTest = (d) => { if (d.pt !== undefined) UI.pt = d.pt || null; }; // кнопка вкладки «Тест» знает, какой тест; на экранах теста он уже выбран
 const ACT = {
   back,
   home: () => go('home'),
@@ -644,14 +692,19 @@ const ACT = {
     if (el) goPlace({ id: el.id, d: 70 });
   },
   pick(d) { const X = BOOK[d.book]; (d.ver ? X.vers[d.ver] : X).quiz.pick(!!d.there); redraw(); },
-  'test-go': () => withText(() => go('q')),
-  'test-res': () => withText(() => go('end')),
-  'test-next'() { const r = cur().quiz.next(); go(cur().quiz.st.done ? 'end' : 'q'); if (r === 'new') toast('Тест начали заново на другом устройстве', 4000); },
-  'test-all'() { const Z = cur().quiz; if (Z.st && Z.count(Z.st)) openSheet('test-all'); else ACT['test-all-yes'](); },
-  // «Повторить ошибки» — тоже новое прохождение; с кодом прежние ответы сотрутся и на других устройствах, поэтому спрашиваем
-  'test-err'() { if (CLOUD.on()) openSheet('test-err'); else ACT['test-err-yes'](); },
-  'test-all-yes'() { if (UI.sheet) closeSheet(); withText(() => { cur().quiz.start(cur().quiz.Q.map((_, k) => k)); go('q'); }); },
-  'test-err-yes'() { if (UI.sheet) closeSheet(); const w = cur().quiz.wrong(); if (w.length) { cur().quiz.start(w); go('q'); } },
+  // тест по части: не закончен — продолжить, закончен — итог, иначе начать
+  part(d) {
+    const s = partState(partOf(cur(), d.pt));
+    withText(() => { UI.pt = d.pt; if (!s.go && !s.done) quizNow().start(quizNow().all()); go(s.done ? 'end' : 'q'); });
+  },
+  'test-go': (d) => withText(() => { pickTest(d); go('q'); }),
+  'test-res': (d) => withText(() => { pickTest(d); go('end'); }),
+  'test-next'() { const Z = quizNow(), r = Z.next(); go(Z.st.done ? 'end' : 'q'); if (r === 'new') toast('Тест начали заново на другом устройстве', 4000); },
+  'test-all'(d) { pickTest(d); const Z = quizNow(); if (Z.st && Z.count(Z.st)) openSheet('test-all'); else ACT['test-all-yes'](); },
+  // «Повторить ошибки» — тоже новое прохождение; с кодом прежние ответы сотрутся и на других устройствах, поэтому спрашиваем. В тесте по части счёт остаётся — там сразу
+  'test-err'() { if (CLOUD.on() && !UI.pt) openSheet('test-err'); else ACT['test-err-yes'](); },
+  'test-all-yes'() { if (UI.sheet) closeSheet(); withText(() => { quizNow().start(quizNow().all()); go('q'); }); },
+  'test-err-yes'() { if (UI.sheet) closeSheet(); const w = quizNow().wrong(); if (w.length) { quizNow().start(w, true); go('q'); } },
   reset: () => openSheet('reset'),
   'reset-yes'() { closeSheet(); cur().read.reset(); cur().quiz.chReset(); store.del(cur().key + 'pos'); seen = ''; go('book', { tab: 'read' }); toast(cur().b.vid ? `«${cur().b.name}» — с самого начала` : 'Чтение — с самого начала'); },
   settings: () => openSheet('settings'),
@@ -717,6 +770,7 @@ function restore(s, after) { // after — вернуть место; нужен,
   if (s.view === 'wait' || !fits(s)) return false;
   const set = () => {
     for (const k of ['view', 'book', 'tab', 'ch', 'cq', 'peek']) if (s[k] !== undefined) UI[k] = s[k];
+    UI.pt = s.pt || null; // до версии 10 тест был один
     if (UI.tab !== 'test') UI.tab = 'read';
     AT = null;
   };

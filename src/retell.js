@@ -1,5 +1,5 @@
 // ===================== Книга в нескольких пересказах =====================
-// У каждого пересказа своё чтение, тест и место: ключи b:<книга>:<пересказ>:read|quiz|pos|ask. Общие: b:<книга>:ver — какой открыт, cz, took.
+// У каждого пересказа своё чтение, тест и место: ключи b:<книга>:<пересказ>:read|quiz|pos|ask. Тест по части: …:pt:<метка первой главы части>:quiz|ask. Общие: b:<книга>:ver — какой открыт, cz, took.
 // Чтение на устройстве — как в progress.js, и ещё ord (порядок вариантов) и fix (ошибки, исправленные при повторении).
 // Место: { ch, at, k: тезис вверху экрана, t: когда туда пришли, секунды }.
 // В облаке одна запись на книгу, та же, что у прежнего приложения, — v: 1, t: { пересказ: { z, r, a, f, p } }, q: { пересказ: общий тест }:
@@ -9,12 +9,20 @@
 //   f  [вопросы, исправленные при повторении]   → вместе
 //   p  [глава, тезис, время] — место чтения     → последнее; время одно — то, что дальше
 //   q  прежнее приложение не знает, но хранит: оно на верхнем уровне. Правила — как у nkt (makeQuiz)
+//   s  { пересказ: { метка первой главы части: тест по части } } — с версии 10, вид как у q и ещё full; версия 9 его не знает, но хранит
 // Прежнего приложения больше нет, но вид записи не менять: в облаке и на устройствах лежит прогресс учеников.
+// Тесты по частям — у пересказа, где частей не меньше двух, а вопросов не меньше PART_MIN: в коротком делить нечего
+const PART_MIN = 15;
+function partTests(m, key) {
+  const nums = (ids) => m.test.map((q, k) => k).filter((k) => ids.includes(m.test[k].ch));
+  const l = m.parts.map((p, i) => { const ch = m.chapters.filter((c) => c.part === i).map((c) => c.id); return { id: ch[0], title: p.title, ch, list: nums(ch) }; }).filter((p) => p.list.length);
+  return l.length < 2 || m.test.length < PART_MIN ? [] : l.map((p) => Object.assign(p, { quiz: makeQuiz(m, key + 'pt:' + p.id + ':', p) }));
+}
 function makeRetell(b) {
   const P = 'b:' + b.id + ':', all = {};
   for (const v of b.vers) {
     const m = Object.assign({}, b, v, { id: b.id, vid: v.id }), key = P + v.id + ':';
-    all[v.id] = { b: m, key, read: makeReader(m, key), quiz: makeQuiz(m, key) };
+    all[v.id] = { b: m, key, read: makeReader(m, key), quiz: makeQuiz(m, key), parts: partTests(m, key) };
   }
   const list = Object.values(all), ids = Object.keys(all);
   const posGet = (x) => { const p = store.get(x.key + 'pos', null); return isObj(p) && typeof p.ch === 'string' && isInt(p.k, 1, 99999) ? [p.ch, p.k, isTime(p.t)] : null; };
@@ -75,6 +83,8 @@ function makeRetell(b) {
       if (!(Array.isArray(x.p) && typeof x.p[0] === 'string' && isInt(x.p[1], 0, 99999) && isInt(x.p[2], 0, 1e11))) delete x.p;
     }
     if (d.q !== undefined && !isObj(d.q)) delete d.q;
+    if (d.s !== undefined && !isObj(d.s)) delete d.s;
+    for (const id in d.s) if (!isObj(d.s[id])) delete d.s[id];
     return d;
   }
   const ansOf = (s) => [+s[0], parseInt(s.slice(1), 36) || 0];
@@ -84,6 +94,10 @@ function makeRetell(b) {
     for (const x of list) {
       const id = x.b.vid, run = x.quiz.join(d.q && x.quiz.norm(d.q[id]));
       if (run) (d.q = d.q || {})[id] = run;
+      for (const p of x.parts) {
+        const r = p.quiz.join(p.quiz.norm(d.s && d.s[id] && d.s[id][p.id]));
+        if (r) ((d.s = d.s || {})[id] = d.s[id] || {})[p.id] = r;
+      }
       const R = x.read, S = R.S(), z = zOf(id), pos = posGet(x), none = (n) => ({ z: n, r: {}, a: {}, f: [] });
       let y = d.t[id] || none(0);
       if (z !== null && z < y.z) continue;   // там начали заново, здесь ещё прежнее чтение
@@ -106,6 +120,7 @@ function makeRetell(b) {
     for (const x of list) {
       const id = x.b.vid, y = d && d.t[id], z = zOf(id), R = x.read;
       if (x.quiz.take(d && d.q && d.q[id])) any = true;
+      for (const p of x.parts) if (p.quiz.take(d && d.s && d.s[id] && d.s[id][p.id])) any = true;
       if (!y || (z !== null && z > y.z)) continue;
       zs[id] = y.z;
       let ch = false;
@@ -130,13 +145,13 @@ function makeRetell(b) {
   if (b.cloud) {
     cloud = addCloud(b.cloud, {
       max: b.cloudMax || CL_MAX, parse, join, take, text: (d) => JSON.stringify(sorted(d)),
-      empty: () => list.every((x) => logEmpty(x.read.S()) && x.quiz.empty())
+      empty: () => list.every((x) => logEmpty(x.read.S()) && testsOf(x).every((z) => z.empty()))
     });
     const state = Object.getOwnPropertyDescriptor(cloud, 'state').get, login = cloud.login, out = cloud.out;
     Object.defineProperty(cloud, 'state', { get() { return cloud.on() && list.some((x) => x.quiz.choice()) ? ['pick', 'wait'] : state.call(cloud); } });
-    cloud.login = async (text, sure) => { for (const x of list) x.quiz.enter(); return login(text, sure); };
-    cloud.out = () => { for (const x of list) x.quiz.exit(); out(); };
-    for (const x of list) { x.read.bind(cloud); x.quiz.bind(cloud); }
+    cloud.login = async (text, sure) => { for (const x of list) for (const z of testsOf(x)) z.enter(); return login(text, sure); };
+    cloud.out = () => { for (const x of list) for (const z of testsOf(x)) z.exit(); out(); };
+    for (const x of list) { x.read.bind(cloud); for (const z of testsOf(x)) z.bind(cloud); }
   }
   for (const x of list) {
     const reset = x.read.reset;
@@ -154,12 +169,13 @@ function makeRetell(b) {
     },
     set ver(v) { if (all[v]) store.set(P + 'ver', v); },
     get now() { return all[X.ver]; },
-    get b() { return X.now.b; }, get key() { return X.now.key; }, get read() { return X.now.read; }, get quiz() { return X.now.quiz; },
+    get b() { return X.now.b; }, get key() { return X.now.key; }, get read() { return X.now.read; }, get quiz() { return X.now.quiz; }, get parts() { return X.now.parts; },
     // новое место на экране: в облако уйдёт, когда приложение свернут
     moved() { if (cloud) cloud.touch(); }
   };
   return X;
 }
+const testsOf = (x) => [x.quiz, ...x.parts.map((p) => p.quiz)]; // общий тест и тесты по частям
 let farther = 0; // на другом устройстве дочитали дальше, чем открыто здесь: тезис
 
 // ===================== Все книги =====================
@@ -167,7 +183,7 @@ let farther = 0; // на другом устройстве дочитали да
 const BOOK = {};
 for (const b of BOOKS) {
   if (b.vers) { BOOK[b.id] = makeRetell(b); continue; }
-  const key = 'b:' + b.id + ':', x = BOOK[b.id] = { b, key, read: makeReader(b, key), quiz: makeQuiz(b, key) };
+  const key = 'b:' + b.id + ':', x = BOOK[b.id] = { b, key, read: makeReader(b, key), quiz: makeQuiz(b, key), parts: [] };
   x.all = [x];
   // прогресс прежних приложений: они живут на том же адресе github.io, и в том же браузере их записи видны
   const took = store.get(key + 'took', {}), now = {};

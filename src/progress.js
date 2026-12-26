@@ -216,7 +216,9 @@ function makeReader(b, P) {
 // Правила объединения общего теста — как в прежнем приложении: одно прохождение (id совпал) складывается, на один вопрос остаётся ответ,
 // данный раньше; разные прохождения — остаётся начатое позже, а при входе по коду спрашиваем, какое продолжить.
 const isPerm = (o) => Array.isArray(o) && o.length === 4 && [0, 1, 2, 3].every((x) => o.includes(x));
-function makeQuiz(b, P) {
+// part — это тест по части книги: { id, list: номера вопросов }. Отличия от общего: помнит счёт последнего полного прохождения —
+// full: [верно, всего, 1 — сейчас повторяют ошибки]; при входе по коду не спрашивает, а оставляет то прохождение, где сделано больше.
+function makeQuiz(b, P, part) {
   const Q = b.test, N = Q.length;
   let st = store.get(P + 'quiz', null), G = logNorm(store.get(P + 'chq', null)), cloud = null, last = null; // last — тест из последней прочитанной записи
   const know = { ch: new Set(), q: Object.fromEntries(Q.map((q, k) => [k, 4])) };
@@ -228,7 +230,10 @@ function makeQuiz(b, P) {
     for (const k of byNum(q.ord)) if (isPerm(q.ord[k])) ord[k] = q.ord[k].slice();
     for (const k of byNum(q.ans)) if (isInt(q.ans[k], 0, 3)) ans[k] = q.ans[k];
     for (const k of byNum(q.at)) if (ans[k] !== undefined && isInt(q.at[k], 0, 1e9)) at[k] = q.at[k];
-    return { id: isInt(q.id, 1, 1e15) ? q.id : 0, list: q.list.slice(), i: isInt(q.i, 0, q.list.length - 1) ? q.i : 0, ord, ans, at, done: !!q.done };
+    const r = { id: isInt(q.id, 1, 1e15) ? q.id : 0, list: q.list.slice(), i: isInt(q.i, 0, q.list.length - 1) ? q.i : 0, ord, ans, at, done: !!q.done }, f = q.full;
+    // прошли всё заново до конца — прежний счёт больше не нужен
+    if (part && Array.isArray(f) && isInt(f[1], 1, N) && isInt(f[0], 0, f[1]) && !(r.done && !f[2])) r.full = [f[0], f[1], f[2] ? 1 : 0];
+    return r;
   }
   st = norm(st);
   const count = (q) => (q ? q.list.filter((k) => q.ans[k] !== undefined).length : 0);
@@ -240,6 +245,7 @@ function makeQuiz(b, P) {
     if (!c || !m) return c || m;
     if (c.id !== m.id) return m.id > c.id ? m : c;
     const r = { id: c.id, list: c.list, i: 0, ord: {}, ans: {}, at: {}, done: c.done || m.done };
+    if (c.full || m.full) r.full = c.full || m.full;
     const t = (q, k) => (q.at[k] === undefined ? -1 : q.at[k]); // ответ без времени — самый ранний
     for (const k of byNum(Object.assign({}, c.ans, m.ans, c.ord, m.ord))) {
       const hc = c.ans[k] !== undefined, hm = m.ans[k] !== undefined;
@@ -268,6 +274,11 @@ function makeQuiz(b, P) {
     if (!m || !c || m.id === c.id) return false;
     if (!nm) { st = c; keep(); return false; }
     if (!nc) { st.id = Math.max(m.id, c.id + 1); keep(); return false; }
+    if (part) {
+      const did = (q) => count(q) + (q.full ? q.full[1] : 0), d = did(m) - did(c);
+      if (d > 0 || (d === 0 && m.id > c.id)) st.id = Math.max(m.id, c.id + 1); else st = c;
+      keep(); return false;
+    }
     store.set(P + 'ask', { q: c });
     setTimeout(refresh, 0);
     return true;
@@ -279,7 +290,7 @@ function makeQuiz(b, P) {
     const m = mine(), q = merge(c, m);
     if (same(q, m)) return JSON.stringify(st) !== before;
     // открытый вопрос под руками не меняем: возьмём по «Дальше» или когда с него уйдут. Но если он уже отвечен на другом устройстве — сразу к следующему
-    if (UI.view === 'q' && UI.book === b.id && cur().quiz === Z && m) {
+    if (UI.view === 'q' && UI.book === b.id && quizNow() === Z && m) {
       const k = st.list[st.i];
       if (st.ans[k] !== undefined || q.id !== m.id || q.ans[k] === undefined) return false;
     }
@@ -295,7 +306,21 @@ function makeQuiz(b, P) {
     going: () => !!st && !st.done && count(st) > 0,
     fin: () => !!st && st.done,
     // номер нового прохождения больше прежнего, даже если часы устройства отстают
-    start(list) { st = { id: Math.max(Date.now(), ((st && st.id) || 0) + 1, ((last && last.id) || 0) + 1), list, i: 0, ord: {}, ans: {}, at: {}, done: false }; save(); },
+    // err — повторяют ошибки
+    start(list, err) {
+      const s = part && Z.score();
+      st = Object.assign({ id: Math.max(Date.now(), ((st && st.id) || 0) + 1, ((last && last.id) || 0) + 1), list, i: 0, ord: {}, ans: {}, at: {}, done: false }, s ? { full: [s.good, s.all, err ? 1 : 0] } : {});
+      save();
+    },
+    all: () => (part ? part.list.slice() : Q.map((q, k) => k)),
+    // тест по части: счёт последнего полного прохождения и сколько ошибок потом исправили; ни разу не дошли до конца — null
+    score() {
+      if (!st) return null;
+      const w = Z.wrong().length, n = st.list.length;
+      if (!st.full) return st.done ? { good: n - w, all: n, bad: w, fixed: 0 } : null;
+      const [good, all, err] = st.full, bad = all - good;
+      return { good, all, bad, fixed: err ? Math.max(0, bad - n + count(st) - w) : 0 };
+    },
     order(k) { if (!st.ord[k]) { st.ord[k] = shuffle([0, 1, 2, 3]); keep(); } return st.ord[k]; },
     answer(o) {
       const k = Z.cur;
@@ -313,12 +338,12 @@ function makeQuiz(b, P) {
         if (free !== m.i + 1 || q.done) { st = q; save(); return ''; }
       }
       const free = st.list.findIndex((k, i) => i > st.i && st.ans[k] === undefined), left = st.list.findIndex((k) => st.ans[k] === undefined);
-      if (free >= 0) st.i = free; else if (left >= 0) st.i = left; else st.done = true;
+      if (free >= 0) st.i = free; else if (left >= 0) st.i = left; else { st.done = true; if (part) st = norm(st); }
       save();
       return '';
     },
     // ---------- вопросы после глав ----------
-    ofCh: Object.fromEntries(b.chapters.map((c) => [c.id, Q.map((q, k) => k).filter((k) => !b.vid && Q[k].ch === c.id)])), // в пересказах вопросы стоят в самом чтении
+    ofCh: part ? {} : Object.fromEntries(b.chapters.map((c) => [c.id, Q.map((q, k) => k).filter((k) => !b.vid && Q[k].ch === c.id)])), // в пересказах вопросы стоят в самом чтении
     chAns: (k) => G.ans[k],
     chAnswer(k, o) { G.ans[k] = o; G.t[k] = logStamp(G, k); store.set(P + 'chq', G); if (cloud) { cloud.touch(); cloud.save(); } },
     chReset() { G = logReset(G, !!cloud && cloud.on()); store.set(P + 'chq', G); if (cloud) { cloud.touch(); cloud.save(); } },
@@ -336,7 +361,7 @@ function makeQuiz(b, P) {
     join: (q) => (ask() ? q : merge(q, mine())),
     take: (q) => takeRun(norm(q)),
     norm,
-    enter() { if (!ask()) store.set(P + 'ask', 'first'); },
+    enter() { if (!ask() && !(part && !count(norm(st)))) store.set(P + 'ask', 'first'); },
     exit() { store.del(P + 'ask'); },
     empty: () => !count(norm(st)),
     // тест из прежнего приложения на этом же устройстве

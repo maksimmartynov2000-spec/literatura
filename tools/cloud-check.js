@@ -13,7 +13,9 @@ const git = (...a) => execFileSync('git', a, { maxBuffer: 1e8, stdio: ['ignore',
 const OLD = JSON.parse(fs.readFileSync(path.join(__dirname, 'old-apps.json'), 'utf8')), PAGE = fs.readFileSync(path.join(ROOT, 'index.html'));
 let ONE = null; try { ONE = git('-C', ROOT, 'show', '6b6f632:index.html'); } catch (e) { /* история git не вся */ } // версия 1: с неё обновляются
 let V3P = null; try { V3P = git('-C', ROOT, 'show', '453aca1:index.html'); } catch (e) { /* то же */ } // версия 3: глава открывалась кусками до вопроса
-const server = http.createServer((q, r) => { const u = q.url.split('?')[0], f = u.startsWith('/lit/books-data/') && path.join(ROOT, u.slice(5)), p = /[?&]one/.test(q.url) ? ONE : /[?&]v3/.test(q.url) ? V3P : u === '/lit/' ? PAGE : f && fs.existsSync(f) ? fs.readFileSync(f) : null; r.writeHead(p ? 200 : 404, { 'Content-Type': f ? 'application/json' : 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); r.end(p); });
+let V9P = null; try { V9P = git('-C', ROOT, 'show', 'f676cd8:index.html'); } catch (e) { /* то же */ } // версия 9: не знает тестов по частям
+const was9 = (f) => { try { return git('-C', ROOT, 'show', 'f676cd8:' + f); } catch (e) { return null; } }; // тексты книг прежней версии
+const server = http.createServer((q, r) => { const u = q.url.split('?')[0], f = u.startsWith('/lit/books-data/') && path.join(ROOT, u.slice(5)), p = /[?&]one/.test(q.url) ? ONE : /[?&]v3/.test(q.url) ? V3P : /[?&]v9/.test(q.url) ? V9P : u === '/lit/' ? PAGE : f && fs.existsSync(f) ? fs.readFileSync(f) : f ? was9(u.slice(5)) : null; r.writeHead(p ? 200 : 404, { 'Content-Type': f ? 'application/json' : 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }); r.end(p); });
 const A = 'TEST-2222', B = 'TEST-3333', OFF = 'TEST-4444', LIM = 3600, nap = (ms) => new Promise((r) => setTimeout(r, ms));
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 let fails = 0;
@@ -29,11 +31,12 @@ let fails = 0;
   // вид записей: такими их писали и читали прежние приложения. Лишнее поле или другой тип — ошибка
   const isI = (x, hi = 1e15) => Number.isInteger(x) && x >= 0 && x <= hi, all = (x, f) => !!x && typeof x === 'object' && Object.entries(x).every(([k, v]) => f(v, k)), keysIn = (x, ...k) => Object.keys(x).every((y) => k.includes(y));
   const pairs = (x, hi) => all(x, (v) => Array.isArray(v) && v.length === 2 && isI(v[0], hi) && isI(v[1]));
-  const isRun = (q) => keysIn(q, 'id', 'list', 'i', 'ord', 'ans', 'at', 'done') && isI(q.id) && isI(q.i, q.list.length - 1) && q.list.every((k) => isI(k, 999)) && typeof q.done === 'boolean' && all(q.ans, (v) => isI(v, 3)) && all(q.at, (v) => isI(v)) && all(q.ord, (v) => eq(v.slice().sort(), [0, 1, 2, 3]));
+  const isRun = (q) => keysIn(q, 'id', 'list', 'i', 'ord', 'ans', 'at', 'done', 'full') && isI(q.id) && isI(q.i, q.list.length - 1) && q.list.every((k) => isI(k, 999)) && typeof q.done === 'boolean' && all(q.ans, (v) => isI(v, 3)) && all(q.at, (v) => isI(v)) && all(q.ord, (v) => eq(v.slice().sort(), [0, 1, 2, 3]));
+  const isPart = (q) => isRun(q) && (!q.full || (q.full.length === 3 && q.full.every((v) => isI(v, 999)) && q.full[0] <= q.full[1] && q.full[2] <= 1));
   const SHAPE = {
     nkz: (d) => eq(Object.keys(d).sort(), ['a', 'r', 'v', 'z']) && d.v === 1 && isI(d.z) && pairs(d.r, 9999) && pairs(d.a, 3),
     nkt: (d) => keysIn(d, 'v', 'q', 'g') && d.v === 1 && (d.q === null || isRun(d.q)) && (!d.g || (keysIn(d.g, 'z', 'r', 'a') && isI(d.g.z) && pairs(d.g.a, 3))),
-    chd: (d) => keysIn(d, 'v', 't', 'q') && d.v === 1 && all(d.t, (x) => keysIn(x, 'z', 'r', 'a', 'f', 'p') && isI(x.z) && all(x.r, (v) => isI(v, 9999)) && all(x.a, (v) => /^[0-3][0-9a-z]{1,8}$/.test(v)) && Array.isArray(x.f) && x.f.every((v) => typeof v === 'string') && (!x.p || (typeof x.p[0] === 'string' && isI(x.p[1]) && isI(x.p[2]) && x.p.length === 3))) && (!d.q || all(d.q, isRun))
+    chd: (d) => keysIn(d, 'v', 't', 'q', 's') && d.v === 1 && (!d.s || all(d.s, (x) => all(x, isPart))) && all(d.t, (x) => keysIn(x, 'z', 'r', 'a', 'f', 'p') && isI(x.z) && all(x.r, (v) => isI(v, 9999)) && all(x.a, (v) => /^[0-3][0-9a-z]{1,8}$/.test(v)) && Array.isArray(x.f) && x.f.every((v) => typeof v === 'string') && (!x.p || (typeof x.p[0] === 'string' && isI(x.p[1]) && isI(x.p[2]) && x.p.length === 3))) && (!d.q || all(d.q, (q) => isRun(q) && !q.full))
   };
   for (const [app, d] of [['nkz', OLD.nekrasov['в облаке'].nkz], ['nkt', OLD.nekrasov['в облаке'].nkt], ['chd', OLD['chto-delat']['в облаке'].chd]]) if (!SHAPE[app](d)) { console.log('Проверка вида записи ' + app + ' не узнаёт образец'); fails++; }
   // устройство. ctx — открыть в том же браузере, skew — на сколько мс врут часы, keys — что в браузере уже лежит
@@ -49,7 +52,7 @@ let fails = 0;
     }
     const p = await ctx.newPage(); p.setDefaultTimeout(6000); p.errs = []; p.on('pageerror', (e) => p.errs.push(String(e)));
     p.lay = async (x) => { await p.goto(org + '/pusto'); await p.evaluate((m) => { for (const k in m) localStorage.setItem(k, JSON.stringify(m[k])); }, x); };
-    p.start = async () => { await p.goto(org + '/lit/?app-v=1' + (o.one ? '&one' : o.v3 ? '&v3' : '')); await p.texts(); await nap(200); };
+    p.start = async () => { await p.goto(org + '/lit/?app-v=1' + (o.one ? '&one' : o.v3 ? '&v3' : o.v9 ? '&v9' : '')); await p.texts(); await nap(200); };
     p.texts = () => p.evaluate(async () => { const T = window.__app.TEXT; if (T) await Promise.all(window.__app.BOOKS.map((b) => T.need(b.id))); }); // как тексты загружаются, проверяет app-check
     const again = p.reload.bind(p); p.reload = async () => { await again(); await p.texts(); };
     if (o.keys) await p.lay(o.keys);
@@ -217,6 +220,7 @@ let fails = 0;
   const vRead = (p, v, ch, o = 0, times = 999) => p.evaluate(([id, h, a, m]) => { const R = window.__app.BOOK['chto-delat'].vers[id].read, c = R.CH[R.idx[h]]; while (m-- && !R.done(c)) { const q = R.pending(c); if (q) R.answer(q.id, a); else R.more(c); } }, [v, ch, o, times]);
   const vQuiz = (p, v, k, o = 0, start = true) => p.evaluate(([id, m, a, s]) => { const Z = window.__app.BOOK['chto-delat'].vers[id].quiz; if (s) Z.start(Z.Q.map((q, j) => j)); while (m--) { if (Z.st.ans[Z.cur] !== undefined) Z.next(); Z.order(Z.cur); Z.answer(a); } }, [v, k, o, start]);
   const vReset = (p, v) => p.evaluate((id) => window.__app.BOOK['chto-delat'].vers[id].read.reset(), v);
+  const sort = (x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, sort(x[k])])) : x);
   const srt = (o) => Object.fromEntries(Object.entries(o || {}).sort(([x], [y]) => (x < y ? -1 : 1)));
   // чтение в том же виде, что в old-apps.json («видно»): { пересказ: { r: открыто тезисов, a: ответы, f: исправленные, p: место } }, и ещё тест: q, id
   const vGot = async (p, bk = 'chto-delat') => {
@@ -341,6 +345,45 @@ let fails = 0;
     await o.evaluate(() => { const s = window.__app.store, c = s.get('c:nkz:cloud'); s.set('c:nkz:cloud', Object.assign(c, { d: 1, e: 'net' })); s.set('clw', Date.now() - 3 * 864e5); }); let blink = false; const again = o.reload(); for (let k = 0; k < 20; k++) { blink = blink || /суток/.test(await o.textContent('#app').catch(() => '')); await nap(20); } await again; await nap(300); ok(!blink && await note(o) === '', 'три дня назад не сохранилось, теперь связь есть — строка не мигает');
   });
 
+  if (!V9P) console.log('– версии 9 нет в истории git: общий код с ней не проверен');
+  else part('19. Версия 9 не знает тестов по частям, но хранит их', async (ok, D) => {
+    const run = (id, list, left = 0) => { const q = { id, list, i: 0, ord: {}, ans: {}, at: {}, done: !left }; list.slice(0, list.length - left).forEach((k, j) => { q.ord[k] = [1, 0, 3, 2]; q.ans[k] = j % 3 ? 0 : 2; q.at[k] = 9 * j; }); return q; };
+    const s0 = { short: { w1: run(1766700000000, [0, 1, 2, 3, 4]) }, full: { w6: Object.assign(run(1766700500000, [10, 13]), { full: [9, 10, 1] }), w14: run(1766700900000, [26, 27, 28, 29], 2) } };
+    const S = srv(); put(S, 'vim', { v: 1, t: { short: { z: 0, r: { w1: 2 }, a: {}, f: [] } }, s: s0 });
+    const p = await D(S, { v9: 1 }); ok(await p.evaluate(() => document.querySelector('meta[name=app-version]').content) === '9', 'открыта настоящая версия 9'); ok(await login(p) === '', 'версия 9 входит по коду с такой записью');
+    const act9 = (f) => p.evaluate(f); await sync(p); const same = () => eq(sort(rec(S, 'vim').s), sort(s0));
+    ok(await act9(() => window.__app.BOOK['voyna-i-mir'].vers.short.read.S().rev.w1) === 2, 'чтение из записи видно');
+    await act9(() => { const X = window.__app.BOOK['voyna-i-mir'].vers.short, R = X.read, c = R.CH[0]; while (!R.done(c)) { const q = R.pending(c); if (q) R.answer(q.id, 0); else R.more(c); } }); await sync(p); ok(rec(S, 'vim').t.short.a.s1 && same(), 'ответили на вопрос в чтении — тесты по частям целы');
+    await act9(() => { const Z = window.__app.BOOK['voyna-i-mir'].vers.short.quiz; Z.start(Z.Q.map((q, k) => k)); Z.order(0); Z.answer(1); }); await sync(p); ok(rec(S, 'vim').q.short.ans[0] === 1 && same(), 'начали общий тест — тоже');
+    await act9(() => window.__app.BOOK['voyna-i-mir'].vers.short.read.reset()); await sync(p); ok(rec(S, 'vim').t.short.z === 1 && same(), 'начали чтение заново — тоже'); await p.reload(); await sync(p); ok(same() && await state(p) === 'ok,ok', 'открыли версию 9 ещё раз — всё на месте');
+    const w = await D(S); await login(w); await sync(w); ok(await w.evaluate(() => { const X = window.__app.BOOK['voyna-i-mir'].vers, s = X.full.parts.find((y) => y.id === 'w6').quiz.score(); return X.short.parts[0].quiz.fin() && s.good === 9 && s.all === 10 && X.full.parts.find((y) => y.id === 'w14').quiz.st.list.length === 4 && X.short.quiz.st.ans[0] === 1; }), 'версия 10 на том же коде видит и части, и тест из версии 9');
+  });
+
+  part('20. Тест по частям: два устройства', async (ok, D) => {
+    const S = srv(), W = 'voyna-i-mir', a = await D(S), b = await D(S);
+    // m ответов подряд в тесте части; start: 1 — всё заново, 2 — повтор ошибок
+    const go = (p, id, m, o = 0, start = 0, ver = 'mid') => p.evaluate(([k, i, n0, v, s, w]) => { const X = window.__app.BOOK[k]; X.ver = w; const Z = X.parts.find((y) => y.id === i).quiz; if (s) Z.start(s === 2 ? Z.wrong() : Z.all(), s === 2); while (n0-- && !Z.st.done) { if (Z.st.ans[Z.cur] !== undefined) Z.next(); Z.order(Z.cur); Z.answer(v); if (Z.count(Z.st) === Z.st.list.length) Z.next(); } }, [W, id, m, o, start, ver]);
+    const at = (p, id, ver = 'mid') => p.evaluate(([k, i, w]) => { const Z = window.__app.BOOK[k].vers[w].parts.find((y) => y.id === i).quiz, s = Z.score(); return [Z.count(Z.st), Z.fin(), s && [s.good, s.all, s.bad, s.fixed]]; }, [W, id, ver]);
+    // до входа: одна часть у каждого своя, одна — у обоих. При входе не спрашиваем, остаётся, где больше
+    await go(a, 'w1', 3, 0, 1); await go(a, 'w6', 16, 0, 1); await nap(20); await go(b, 'w1', 5, 0, 1); await go(b, 'w6', 2, 1, 1); await go(b, 'w14', 4, 0, 1); await login(a); await sync(a); await login(b); await sync(b); await sync(a);
+    for (const [p, n1] of [[a, 'первом'], [b, 'втором']]) ok(eq([await at(p, 'w1'), await at(p, 'w6'), await at(p, 'w14')], [[5, false, null], [16, true, [16, 16, 0, 0]], [4, false, null]]) && await state(p) === 'ok,ok' && !await p.locator('[data-a="pick"]').count(), `вошли по коду на ${n1}: без вопросов, в каждой части осталось, где отвечено больше`);
+    ok(SHAPE.chd(rec(S, 'vim')) && !rec(S, 'vim').q, 'вид записи, общий тест не появился');
+    // дальше: разные части — вместе, одна — складывается
+    await go(a, 'w14', 3); await go(b, 'w1', 2); await go(b, 'w21', 1, 0, 1); await sync(a); await sync(b); await sync(a); for (const p of [a, b]) ok(eq([(await at(p, 'w14'))[0], (await at(p, 'w1'))[0], (await at(p, 'w21'))[0]], [7, 7, 1]), 'разные части на двух устройствах — всё вместе');
+    await go(a, 'w1', 1, 1); await sync(a); await sync(b); await go(b, 'w1', 1); await sync(b); await sync(a); ok(eq(await at(a, 'w1'), [9, true, [8, 9, 1, 0]]) && eq(await at(a, 'w1'), await at(b, 'w1')), 'одну часть дошли до конца вдвоём — счёт один');
+    // повтор ошибок и «заново»
+    await go(b, 'w1', 1, 0, 2); await sync(b); await sync(a); ok(eq(await at(a, 'w1'), [1, true, [8, 9, 1, 1]]), 'повтор ошибок виден на другом, счёт прежний'); await go(a, 'w1', 2, 0, 1); await sync(a); await sync(b); ok(eq(await at(b, 'w1'), [2, false, [8, 9, 1, 0]]) && (await at(b, 'w14'))[0] === 7, 'часть начали заново — на другом тоже, прежний счёт и другие части целы');
+    // без связи: разные ответы в одной части — остаётся данный раньше
+    await go(a, 'w14', 1, 2); await nap(1100); await go(b, 'w14', 1, 0); await sync(b); await sync(a); await sync(b); ok((await at(a, 'w14'))[0] === 8 && eq(await at(a, 'w14'), await at(b, 'w14')), 'один вопрос на двух устройствах — ответ один');
+    await go(a, 'w1', 3, 0, 1, 'full'); await sync(a); await sync(b); ok((await at(b, 'w1', 'full'))[0] === 3 && (await at(b, 'w1'))[0] === 2, 'у каждого пересказа свои части');
+    const n1 = S.writes().length; for (let k = 0; k < 2; k++) for (const p of [a, b]) await sync(p); ok(S.writes().length === n1, 'записи не перетягивают');
+    // экран: тест части открыт, на другом его прошли до конца
+    await b.evaluate((k) => { window.__app.BOOK[k].ver = 'mid'; }, W); await act(b, 'book', `[data-book="${W}"]`); await act(b, 'tab', '[data-tab="test"]'); await act(b, 'part', '[data-pt="w14"]'); await b.locator('.opt:not([disabled])').first().waitFor({ timeout: 2000 }).catch(() => act(b, 'test-next')); await go(a, 'w14', 99); await sync(a); await sync(b); await nap(300); ok(await b.evaluate(() => window.__app.UI.view) === 'end' && /из\s14/.test(await b.textContent('.score')), 'на другом устройстве часть дошли до конца — здесь открылся итог');
+    // новое устройство без прогресса; сломанное поле не мешает
+    const c = await D(S); await login(c); await sync(c); ok(eq(await at(c, 'w14'), await at(a, 'w14')) && eq(await at(c, 'w6'), [16, true, [16, 16, 0, 0]]), 'новое устройство получает все части');
+    edit(S, 'vim', (d) => { d.s = { mid: { w1: 5, w6: { list: [999] }, w99: { list: [0] } }, full: 7 }; }); const e = await D(S); ok(await login(e) === '' && eq(await at(e, 'w6'), [0, false, null]) && !e.errs.length, 'непонятное в записи пропускаем');
+  });
+
   if (!V3P) console.log('– версии 3 нет в истории git: общий код с ней не проверен');
   else part('17. Версия 3 (кусками) и новая (по тезису) на одном коде', async (ok, D) => {
     const S = srv(), a = await D(S), b = await D(S, { v3: 1 }); await login(a); await login(b);
@@ -366,13 +409,14 @@ let fails = 0;
       while (window.__app.UI.view !== 'home') click('[data-a="back"]'); click(`[data-a="book"][data-book="${bk}"]`); click(`[data-a="ver"][data-ver="${ver}"]`);
       for (const c of X.read.CH) { tick(60000); click(`[data-a="ch"][data-ch="${c.id}"]`); for (;;) { if (has('.feed .opt:not([disabled])')) pick(Math.random() < 0.6); else if (has('[data-a="more"]')) { tick(25); click('[data-a="more"]'); } else break; } click('[data-a="back"]'); }
       if (has('[data-a="fix"]')) { click('[data-a="fix"]'); while (has('.opt:not([disabled])')) { pick(true); click('[data-a="cq-next"]'); } click('[data-a="back"]'); }
-      click('[data-a="tab"][data-tab="test"]'); click('[data-a="test-all"]'); while (window.__app.UI.view === 'q') { pick(Math.random() < 0.6); click('[data-a="test-next"]'); }
+      click('[data-a="tab"][data-tab="test"]'); click('[data-a="test-all"]'); const pass = () => { while (window.__app.UI.view === 'q') { pick(Math.random() < 0.6); click('[data-a="test-next"]'); } }; pass();
+      for (const y of X.parts) { click('[data-a="back"]'); click(`[data-a="part"][data-pt="${y.id}"]`); pass(); }
     }, [BK, v]);
     await sync(p); const d = rec(S, REC), len = S.db[A + '/' + REC].data.length, x = await vGot(p, BK); const lim = S.max[REC]; console.log(`   ${REC} ${len} знаков из ${lim}`);
-    ok(VS.every((v, k) => eq([Object.values(x[v].r).reduce((s, y) => s + y, 0), Object.keys(x[v].a).length, Object.keys(x[v].q).length], want[k])) && Object.values(d.q).every((q) => q.done), 'пройдено всё: ' + JSON.stringify(want)); ok(len <= lim * 0.9, 'запись помещается с запасом');
+    ok(VS.every((v, k) => eq([Object.values(x[v].r).reduce((s, y) => s + y, 0), Object.keys(x[v].a).length, Object.keys(x[v].q).length], want[k])) && Object.values(d.q).every((q) => q.done), 'пройдено всё: ' + JSON.stringify(want)); ok(len <= lim * 0.9, 'запись помещается с запасом'); const sGot = (z) => z.evaluate((k) => Object.fromEntries(window.__app.BOOK[k].all.filter((y) => y.parts.length).map((y) => [y.b.vid, Object.fromEntries(y.parts.map((w) => [w.id, w.quiz.st]))])), BK), s0 = await sGot(p); ok(eq(sort(d.s || {}), sort(s0)) && all(s0, (y) => all(y, (w) => w.done)), `тесты всех частей в записи: ${Object.values(s0).reduce((m, y) => m + Object.keys(y).length, 0)}`);
     S.part = Math.ceil(len / 3); const n0 = S.log.length; // сервер отдаёт запись частями
     const q = await D(S); await login(q); const y = await vGot(q, BK), ps = S.log.slice(n0).filter((l) => !l.write && l.app === REC && l.out === 'ok').map((l) => l.part);
-    ok([0, 1, 2].every((k) => ps.includes(k)) && eq(only(x, 'r', 'a', 'f', 'q'), only(y, 'r', 'a', 'f', 'q')), 'чистое устройство получает всё, запись прочитана тремя частями'); await act(q, 'book', `[data-book="${BK}"]`); await shot(q, 'vse-proydeno-' + REC);
+    ok([0, 1, 2].every((k) => ps.includes(k)) && eq(only(x, 'r', 'a', 'f', 'q'), only(y, 'r', 'a', 'f', 'q')), 'чистое устройство получает всё, запись прочитана тремя частями'); ok(eq(sort(await sGot(q)), sort(s0)), 'и тесты всех частей'); await act(q, 'book', `[data-book="${BK}"]`); await shot(q, 'vse-proydeno-' + REC);
     ok(eq(Object.keys(S.db).filter((k) => S.db[k]), [A + '/' + REC]) || Object.keys(S.db).every((k) => k === A + '/' + REC || !Object.keys((rec(S, k.split('/')[1]) || {}).r || {}).length), 'записи других книг не тронуты');
     ok(SHAPE.chd(d), 'вид записи прежний');
   });
