@@ -272,7 +272,8 @@ const server = http.createServer((q, r) => {
       const want = inText(BK, ver), D = Object.values(T).flat().length;
       if (BK === 'chto-delat' && (!eq(want, { short: [50, 8, 2], mid: [150, 25, 6], full: [500, 79, 24] }[ver]) || D !== 13)) bad.push('тексты «Что делать?» изменились: ' + want);
       ok(!bad.length && eq([cnt.t, cnt.u, cnt.g], want) && cnt.d === D && D >= V.chapters.length, `«${V.name}»: тезисов ${cnt.t}, вопросов ${cnt.u}, угадаек ${cnt.g}, «К уроку» ${cnt.d} — все показаны слово в слово` + (bad.length ? ' — ' + bad.slice(0, 5).join('; ') : ''));
-      if (ver === 'full') ok([0, 1, 2, 3].every((k) => places[k] >= cnt.u / 12), 'верный вариант стоит на разных местах: ' + JSON.stringify(places));
+      // порядок случайный: в короткой книге (12–15 вопросов) одно место может честно не выпасть, поэтому там — хотя бы три разных
+      if (ver === 'full') ok(cnt.u >= 60 ? [0, 1, 2, 3].every((k) => places[k] >= cnt.u / 12) : [0, 1, 2, 3].filter((k) => places[k]).length >= 3, 'верный вариант стоит на разных местах: ' + JSON.stringify(places));
       await p.act('back'); ok(await p.locator('.list .done, .list [aria-label*="прочит"], .list .tick').count() === V.chapters.length || await p.evaluate((k) => window.__app.BOOK[k].read.count(), BK) === V.chapters.length, `все ${V.chapters.length} глав прочитаны`);
       ok((await p.text('.self')).includes(`Верно с первого раза: ${cnt.u - miss.length} из ${cnt.u}.`) && (miss.length === 0 || (await p.text('.self')).includes(`(${miss.length})`)), 'счёт по ходу чтения — без угадаек');
       if (miss.length) { await p.act('fix'); for (let k = 0; k < miss.length; k++) { await p.locator('.opt[data-o="0"]').click(); await p.act('cq-next'); } await p.act('back'); ok(/Все ошибки исправлены/.test(await p.text('.self')) && (await p.text('.self')).includes(`${cnt.u - miss.length} из ${cnt.u}`), 'повторили ошибки — исправлены, счёт «с первого раза» прежний'); }
